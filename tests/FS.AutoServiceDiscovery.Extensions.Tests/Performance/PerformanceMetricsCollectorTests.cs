@@ -112,8 +112,8 @@ public sealed class PerformanceMetricsCollectorTests
         collector.RecordCustomMetric("m", 5.25);
         collector.RecordCustomMetric("m", 2.5);
 
-        Assert.Equal((3L, 7.75, 0d, 5.25), collector.GetCustomMetric("m"));
-        Assert.Null(collector.GetCustomMetric("other"));
+        Assert.Equal((3L, 7.75, 0d, 5.25), Custom(collector, "m"));
+        Assert.Null(Custom(collector, "other"));
     }
 
     [Fact]
@@ -124,7 +124,7 @@ public sealed class PerformanceMetricsCollectorTests
         collector.RecordCustomMetric("m", -3);
         collector.RecordCustomMetric("m", -1);
 
-        Assert.Equal((2L, -4d, -3d, -1d), collector.GetCustomMetric("m"));
+        Assert.Equal((2L, -4d, -3d, -1d), Custom(collector, "m"));
     }
 
     [Fact]
@@ -135,8 +135,64 @@ public sealed class PerformanceMetricsCollectorTests
 
         Parallel.For(1, count + 1, new ParallelOptions { MaxDegreeOfParallelism = 8 }, i => collector.RecordCustomMetric("m", i));
 
-        Assert.Equal((count, count * (count + 1) / 2d, 1d, count), collector.GetCustomMetric("m"));
+        Assert.Equal((count, count * (count + 1) / 2d, 1d, count), Custom(collector, "m"));
     }
+
+    [Fact]
+    public void Custom_metrics_appear_in_the_summary_with_the_tags_of_their_first_recording()
+    {
+        var collector = new PerformanceMetricsCollector();
+        var tags = new Dictionary<string, string> { ["source"] = "first" };
+        collector.RecordCustomMetric("zeta", 4, tags);
+        collector.RecordCustomMetric("zeta", 2, new Dictionary<string, string> { ["source"] = "second" });
+        collector.RecordCustomMetric("alpha", 1);
+        tags["source"] = "changed later";
+
+        var metrics = collector.GetMetricsSummary().CustomMetrics;
+
+        Assert.Equal(["alpha", "zeta"], metrics.Select(m => m.Name));
+        var zeta = metrics[1];
+        Assert.Equal((2L, 6d, 2d, 4d, 3d), (zeta.RecordCount, zeta.Total, zeta.Minimum, zeta.Maximum, zeta.Average));
+        Assert.Equal(new Dictionary<string, string> { ["source"] = "first" }, zeta.Tags);
+        Assert.Empty(metrics[0].Tags);
+        Assert.Equal(0, new PerformanceMetricsSummary.CustomMetricSummary().Average);
+    }
+
+    [Fact]
+    public void Sub_millisecond_durations_keep_their_precision()
+    {
+        var collector = new PerformanceMetricsCollector();
+        var quarter = TimeSpan.FromMicroseconds(250);
+        collector.RecordAssemblyScan("A", quarter, 1, true);
+        collector.RecordCacheOperation("Get", true, quarter);
+        collector.RecordPluginExecution("P", quarter, 1, PluginValidationResult.Success());
+        collector.RecordServiceRegistration(1, quarter, 0);
+
+        var summary = collector.GetMetricsSummary();
+
+        Assert.Equal(0.25, Assert.Single(summary.AssemblyMetrics).AverageScanTimeMs);
+        Assert.Equal(0.25, Assert.Single(summary.CacheMetrics).AverageOperationTimeMs);
+        Assert.Equal(0.25, Assert.Single(summary.PluginMetrics).AverageExecutionTimeMs);
+        Assert.Equal(0.25, summary.AverageRegistrationTimeMs);
+    }
+
+    [Fact]
+    public void Plugin_warnings_are_averaged_per_execution()
+    {
+        var collector = new PerformanceMetricsCollector();
+        var warned = PluginValidationResult.Success();
+        warned.AddWarning("w1");
+        warned.AddWarning("w2");
+        collector.RecordPluginExecution("P", TimeSpan.Zero, 0, warned);
+        collector.RecordPluginExecution("P", TimeSpan.Zero, 0, PluginValidationResult.Success());
+
+        Assert.Equal(1, Assert.Single(collector.GetMetricsSummary().PluginMetrics).AverageWarningsPerExecution);
+    }
+
+    private static (long, double, double, double)? Custom(PerformanceMetricsCollector collector, string name) =>
+        collector.GetMetricsSummary().CustomMetrics.SingleOrDefault(m => m.Name == name) is { } m
+            ? (m.RecordCount, m.Total, m.Minimum, m.Maximum)
+            : null;
 
     [Fact]
     public void Empty_summary_has_no_slowest_or_most_effective_entries()
@@ -164,6 +220,7 @@ public sealed class PerformanceMetricsCollectorTests
         Assert.Empty(summary.AssemblyMetrics);
         Assert.Empty(summary.CacheMetrics);
         Assert.Empty(summary.PluginMetrics);
+        Assert.Empty(summary.CustomMetrics);
         Assert.Equal(0, summary.TotalServiceRegistrations);
     }
 
@@ -209,7 +266,8 @@ public sealed class PerformanceMetricsCollectorTests
             RegistrationFailureRate = 0,
             AssemblyMetrics = [new() { AssemblyName = "Fast", AverageScanTimeMs = 1 }, new() { AssemblyName = "Slow", AverageScanTimeMs = 9 }],
             PluginMetrics = [new() { PluginName = "Plug", AverageExecutionTimeMs = 2, SuccessRate = 100 }],
-            CacheMetrics = [new() { OperationType = "Get", HitRate = 90 }]
+            CacheMetrics = [new() { OperationType = "Get", HitRate = 90 }],
+            CustomMetrics = [new() { Name = "probe", RecordCount = 2, Total = 3, Minimum = 1, Maximum = 2 }]
         };
 
         var report = summary.GenerateTextReport();
@@ -221,6 +279,8 @@ public sealed class PerformanceMetricsCollectorTests
         Assert.Contains("Slowest Assembly: Slow", report);
         Assert.Contains("Slowest Plugin: Plug", report);
         Assert.Contains("Most Effective Cache: Get", report);
+        Assert.Contains("Custom Metrics:", report);
+        Assert.Contains("probe: count 2, avg 1", report);
     }
 
     [Fact]
@@ -232,5 +292,6 @@ public sealed class PerformanceMetricsCollectorTests
         Assert.DoesNotContain("Assembly Scanning Performance:", report);
         Assert.DoesNotContain("Plugin Performance:", report);
         Assert.DoesNotContain("Cache Performance:", report);
+        Assert.DoesNotContain("Custom Metrics:", report);
     }
 }

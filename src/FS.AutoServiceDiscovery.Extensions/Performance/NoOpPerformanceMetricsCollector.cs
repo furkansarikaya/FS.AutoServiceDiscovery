@@ -86,6 +86,7 @@ public class NoOpPerformanceMetricsCollector : IPerformanceMetricsCollector
             AssemblyMetrics = new List<PerformanceMetricsSummary.AssemblySummary>(),
             CacheMetrics = new List<PerformanceMetricsSummary.CacheSummary>(),
             PluginMetrics = new List<PerformanceMetricsSummary.PluginSummary>(),
+            CustomMetrics = [],
             TotalServiceRegistrations = 0,
             AverageRegistrationTimeMs = 0,
             RegistrationFailureRate = 0
