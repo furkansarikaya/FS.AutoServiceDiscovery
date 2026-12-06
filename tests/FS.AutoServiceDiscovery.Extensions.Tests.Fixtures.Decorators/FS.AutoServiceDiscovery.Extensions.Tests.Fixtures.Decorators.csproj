@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <!-- Fixture assembly: scanned by the tests so each scenario sees only the types it needs. -->
+    <PropertyGroup>
+        <TargetFramework>net11.0</TargetFramework>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <Nullable>enable</Nullable>
+        <IsPackable>false</IsPackable>
+        <IsTestProject>false</IsTestProject>
+        <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="..\..\src\FS.AutoServiceDiscovery.Extensions\FS.AutoServiceDiscovery.Extensions.csproj" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <Using Include="FS.AutoServiceDiscovery.Extensions.Attributes" />
+        <Using Include="Microsoft.Extensions.DependencyInjection" />
+    </ItemGroup>
+
+</Project>
