@@ -84,6 +84,17 @@ public sealed class ConditionalContextTests
     }
 
     [Fact]
+    public void GetConfigValue_returns_the_default_for_a_missing_value_type_key()
+    {
+        var context = new ConditionalContext(TestConfiguration.From(("Limits:Max", "5")), "Production");
+
+        Assert.Equal(42, context.GetConfigValue("Limits:Missing", 42));
+        Assert.True(context.GetConfigValue("Flags:Missing", true));
+        Assert.Equal(TimeSpan.FromSeconds(3), context.GetConfigValue("Timeouts:Missing", TimeSpan.FromSeconds(3)));
+        Assert.Equal(0, context.GetConfigValue<int>("Limits:Missing"));
+    }
+
+    [Fact]
     public void ConditionalContext_without_configuration_returns_defaults()
     {
         var context = new ConditionalContext(null, "Development");
