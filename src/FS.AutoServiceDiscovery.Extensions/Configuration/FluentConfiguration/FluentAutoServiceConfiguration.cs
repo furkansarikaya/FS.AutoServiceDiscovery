@@ -42,6 +42,7 @@ public class FluentAutoServiceConfiguration : IFluentAutoServiceConfiguration
     private ILoggerFactory? _loggerFactory;
     private TimeProvider _timeProvider = TimeProvider.System;
     private IMeterFactory? _meterFactory;
+    private Action<Reporting.DiscoveryReport>? _onDiscoveryCompleted;
     private bool _isTestEnvironment;
     private IConfiguration? _configuration;
 
@@ -451,6 +452,17 @@ public class FluentAutoServiceConfiguration : IFluentAutoServiceConfiguration
     }
 
     /// <summary>
+    /// Sets the callback that receives the discovery report (<see cref="AutoServiceOptions.OnDiscoveryCompleted"/>).
+    /// </summary>
+    /// <param name="onDiscoveryCompleted">Called once per discovery with the report.</param>
+    /// <returns>The configuration instance for method chaining.</returns>
+    public IFluentAutoServiceConfiguration OnDiscoveryCompleted(Action<Reporting.DiscoveryReport> onDiscoveryCompleted)
+    {
+        _onDiscoveryCompleted = onDiscoveryCompleted ?? throw new ArgumentNullException(nameof(onDiscoveryCompleted));
+        return this;
+    }
+
+    /// <summary>
     /// Configures the discovery process for test environments.
     /// This method applies test-specific settings such as excluding services marked with
     /// IgnoreInTests and optimizing for test execution speed over caching.
@@ -528,6 +540,7 @@ public class FluentAutoServiceConfiguration : IFluentAutoServiceConfiguration
             LoggerFactory = _loggerFactory,
             TimeProvider = _timeProvider,
             MeterFactory = _meterFactory,
+            OnDiscoveryCompleted = _onDiscoveryCompleted,
             Configuration = _configuration,
             EnablePerformanceOptimizations = _performanceOptimizations,
             EnableParallelProcessing = _performanceOptimizations,

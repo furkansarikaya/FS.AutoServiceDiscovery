@@ -6,6 +6,7 @@ using FS.AutoServiceDiscovery.Extensions.Caching;
 using FS.AutoServiceDiscovery.Extensions.Configuration;
 using FS.AutoServiceDiscovery.Extensions.Diagnostics;
 using FS.AutoServiceDiscovery.Extensions.Discovery;
+using FS.AutoServiceDiscovery.Extensions.Reporting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -74,6 +75,7 @@ public class OptimizedDiscoveryService : IOptimizedDiscoveryService
         ILogger logger = options.EnableLogging ? _logger : NullLogger.Instance;
         var assemblyList = assemblies.ToList();
         var run = DiscoveryRun.Start(AutoServiceDiscoveryInstrumentation.Discover, options, assemblyList.Count, logger, _meterFactory);
+        DiscoveryReport? report = null;
         var result = new OptimizedDiscoveryResult
         {
             StartTime = _timeProvider.GetUtcNow().UtcDateTime,
@@ -116,7 +118,8 @@ public class OptimizedDiscoveryService : IOptimizedDiscoveryService
             }
 
             run.Discovered = result.AllDiscoveredServices.Count;
-            run.Complete(options.SkipDiscovery ? AutoServiceDiscoveryInstrumentation.Skipped : AutoServiceDiscoveryInstrumentation.Success);
+            var elapsed = run.Complete(options.SkipDiscovery ? AutoServiceDiscoveryInstrumentation.Skipped : AutoServiceDiscoveryInstrumentation.Success);
+            report = BuildReport(run, discovery, result.PluginExecutionResult, elapsed, options.SkipDiscovery);
             result.IsSuccessful = true;
             result.TotalExecutionTime = _timeProvider.GetElapsedTime(start);
             _metricsCollector.RecordServiceRegistration(result.AllDiscoveredServices.Count, result.TotalExecutionTime, 0);
@@ -134,7 +137,42 @@ public class OptimizedDiscoveryService : IOptimizedDiscoveryService
             Log.OptimizedDiscoveryFailed(logger, ex, result.TotalExecutionTime.TotalMilliseconds);
         }
 
+        // After the run is complete and outside the try block: a throwing callback is the caller's bug and is not recorded as a discovery failure.
+        if (report is not null)
+            options.OnDiscoveryCompleted!(report);
+
         return Task.FromResult(result);
+    }
+
+    /// <summary>The report of a discovery that registers nothing: what a registration would add, plus plugin services.</summary>
+    private static DiscoveryReport? BuildReport(DiscoveryRun run, DiscoveryResult discovery, PluginExecutionResult? plugins, TimeSpan elapsed,
+        bool skipped)
+    {
+        if (run.Report is not { } builder)
+            return null;
+
+        foreach (var service in discovery.Services)
+        {
+            foreach (var serviceType in service.ServiceTypes)
+                builder.AddRegistered(service, serviceType);
+        }
+
+        foreach (var decorator in discovery.Decorators)
+            builder.AddDecorator(decorator);
+
+        if (plugins is not null)
+        {
+            foreach (var info in plugins.AllDiscoveredServices)
+            {
+                if (info.IsDecorator)
+                    builder.AddDecorator(new DiscoveredDecorator(info.ImplementationType, info.DecoratedServiceType ?? info.ServiceType, info.Order, info.Profile));
+                else
+                    builder.AddRegistered(new DiscoveredService(info.ImplementationType, [info.ServiceType], info.Lifetime, info.Order, info.ServiceKey,
+                        info.UseTryAdd, info.Profile, info.IgnoreInTests, info.ConditionalAttributes, ServiceTypeRule.Plugin), info.ServiceType);
+            }
+        }
+
+        return builder.Build(elapsed, skipped, discovery.Scans);
     }
 
     /// <inheritdoc />

@@ -545,6 +545,17 @@ public class FluentAutoServiceConfigurationBuilder
     }
 
     /// <summary>
+    /// Sets the callback that receives the discovery report (<see cref="AutoServiceOptions.OnDiscoveryCompleted"/>).
+    /// </summary>
+    /// <param name="onDiscoveryCompleted">Called once per discovery with the report.</param>
+    /// <returns>This builder instance for method chaining.</returns>
+    public FluentAutoServiceConfigurationBuilder OnDiscoveryCompleted(Action<Reporting.DiscoveryReport> onDiscoveryCompleted)
+    {
+        _configuration.OnDiscoveryCompleted(onDiscoveryCompleted);
+        return this;
+    }
+
+    /// <summary>
     /// Configures the discovery process for test environments.
     /// This method applies test-specific settings such as excluding services marked with
     /// IgnoreInTests and optimizing for test execution speed over caching.

@@ -242,6 +242,13 @@ public interface IFluentAutoServiceConfiguration
     IFluentAutoServiceConfiguration WithMeterFactory(IMeterFactory meterFactory);
 
     /// <summary>
+    /// Sets the callback that receives the discovery report (<see cref="AutoServiceOptions.OnDiscoveryCompleted"/>).
+    /// </summary>
+    /// <param name="onDiscoveryCompleted">Called once per discovery with the report.</param>
+    /// <returns>The configuration instance for method chaining.</returns>
+    IFluentAutoServiceConfiguration OnDiscoveryCompleted(Action<Reporting.DiscoveryReport> onDiscoveryCompleted);
+
+    /// <summary>
     /// Configures the discovery process for test environments.
     /// This method applies test-specific settings such as excluding services marked with
     /// IgnoreInTests and optimizing for test execution speed over caching.

@@ -20,6 +20,8 @@ internal sealed class DiscoveryRun
     private DiscoveryRun(string operation, AutoServiceOptions options, int assemblyCount, ILogger logger, IMeterFactory? fallbackMeterFactory)
     {
         Operation = operation;
+        if (options.OnDiscoveryCompleted is not null)
+            Report = new DiscoveryReportBuilder(operation == Register ? DiscoveryOperation.Register : DiscoveryOperation.Discover);
         Logger = logger;
         TimeProvider = options.TimeProvider;
         Instruments = For(options.MeterFactory ?? fallbackMeterFactory);
@@ -45,6 +47,9 @@ internal sealed class DiscoveryRun
     /// <summary>Parent for the run's child spans (default when the run has no span: the current span is used).</summary>
     public ActivityContext SpanContext => _activity?.Context ?? default;
 
+    /// <summary>Collects the detail for <c>AutoServiceOptions.OnDiscoveryCompleted</c>; null when no callback is set.</summary>
+    public DiscoveryReportBuilder? Report { get; }
+
     public int Discovered { get; set; }
 
     public int Skipped { get; private set; }
@@ -62,10 +67,11 @@ internal sealed class DiscoveryRun
     public static DiscoveryRun Start(string operation, AutoServiceOptions options, int assemblyCount, ILogger logger,
         IMeterFactory? fallbackMeterFactory = null) => new(operation, options, assemblyCount, logger, fallbackMeterFactory);
 
-    /// <summary>Counts a class left out of registration and records it with <paramref name="reason"/>.</summary>
-    public void Skip(DiscoverySkipReason reason)
+    /// <summary>Counts <paramref name="type"/> as left out of registration and records it with <paramref name="reason"/>.</summary>
+    public void Skip(Type type, DiscoverySkipReason reason)
     {
         Skipped++;
+        Report?.AddSkipped(type, reason);
         Instruments.RecordSkipped(reason.ToTag());
     }
 

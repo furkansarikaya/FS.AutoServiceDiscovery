@@ -62,50 +62,63 @@ internal static class DiscoveryEngine
         var logger = CreateLogger(services, options, LoggerCategory);
         var run = DiscoveryRun.Start(AutoServiceDiscoveryInstrumentation.Register, options, request.Assemblies.Count, logger);
 
+        DiscoveryReport? report;
         try
         {
-            if (options.SkipDiscovery)
-            {
-                Log.DiscoverySkipped(logger);
-                run.Complete(AutoServiceDiscoveryInstrumentation.Skipped);
-                return services;
-            }
-
-            var discovery = Discover(request, run);
-
-            var serviceList = discovery.Services;
-            var decoratorList = discovery.Decorators;
-            if (request.Plugins.Count > 0)
-            {
-                var pluginLogger = CreateLogger(services, options, PluginLoggerCategory);
-                RunPlugins(request, discovery, run, pluginLogger, out var pluginServices, out var pluginDecorators);
-                serviceList = [.. serviceList, .. pluginServices];
-                decoratorList = [.. decoratorList, .. pluginDecorators];
-            }
-
-            run.Discovered = serviceList.Count + decoratorList.Count;
-            foreach (var service in serviceList.OrderBy(s => s.Order))
-                run.Registered += ServiceRegistrar.Register(services, service, run);
-
-            foreach (var decorator in decoratorList.OrderBy(d => d.Order))
-            {
-                if (ServiceRegistrar.Decorate(services, decorator, run))
-                    run.DecoratorsApplied++;
-            }
-
-            if (options.EnableScopeValidation)
-                ValidateScopes(services, options, run);
-
-            var elapsed = run.Complete(AutoServiceDiscoveryInstrumentation.Success);
-            Log.DiscoveryCompleted(logger, elapsed.TotalMilliseconds, run.Registered, request.Assemblies.Count);
-
-            return services;
+            report = options.SkipDiscovery ? CompleteSkipped(run, logger) : RegisterDiscovered(services, request, run, logger);
         }
         catch (Exception ex)
         {
             run.Complete(AutoServiceDiscoveryInstrumentation.Error, ex);
             throw;
         }
+
+        // Outside the try block: the run is complete, a throwing callback must not end it a second time.
+        if (report is not null)
+            options.OnDiscoveryCompleted!(report);
+
+        return services;
+    }
+
+    private static DiscoveryReport? CompleteSkipped(DiscoveryRun run, ILogger logger)
+    {
+        Log.DiscoverySkipped(logger);
+        var elapsed = run.Complete(AutoServiceDiscoveryInstrumentation.Skipped);
+        return run.Report?.Build(elapsed, discoverySkipped: true, scans: null);
+    }
+
+    private static DiscoveryReport? RegisterDiscovered(IServiceCollection services, DiscoveryRequest request, DiscoveryRun run, ILogger logger)
+    {
+        var options = request.Options;
+        var discovery = Discover(request, run);
+
+        var serviceList = discovery.Services;
+        var decoratorList = discovery.Decorators;
+        if (request.Plugins.Count > 0)
+        {
+            var pluginLogger = CreateLogger(services, options, PluginLoggerCategory);
+            RunPlugins(request, discovery, run, pluginLogger, out var pluginServices, out var pluginDecorators);
+            serviceList = [.. serviceList, .. pluginServices];
+            decoratorList = [.. decoratorList, .. pluginDecorators];
+        }
+
+        run.Discovered = serviceList.Count + decoratorList.Count;
+        foreach (var service in serviceList.OrderBy(s => s.Order))
+            run.Registered += ServiceRegistrar.Register(services, service, run);
+
+        foreach (var decorator in decoratorList.OrderBy(d => d.Order))
+        {
+            if (ServiceRegistrar.Decorate(services, decorator, run))
+                run.DecoratorsApplied++;
+        }
+
+        if (options.EnableScopeValidation)
+            ValidateScopes(services, options, run);
+
+        var elapsed = run.Complete(AutoServiceDiscoveryInstrumentation.Success);
+        Log.DiscoveryCompleted(logger, elapsed.TotalMilliseconds, run.Registered, request.Assemblies.Count);
+
+        return run.Report?.Build(elapsed, discoverySkipped: false, discovery.Scans);
     }
 
     /// <summary>
@@ -162,14 +175,14 @@ internal static class DiscoveryEngine
         if (metadata.IsAmbiguous)
         {
             Log.AmbiguousAttribute(run.Logger, metadata.Type.Name, nameof(DecoratorServiceAttribute));
-            run.Skip(DiscoverySkipReason.AmbiguousAttribute);
+            run.Skip(metadata.Type, DiscoverySkipReason.AmbiguousAttribute);
             return;
         }
 
         if (!attribute.DecoratedServiceType.IsAssignableFrom(metadata.Type))
         {
             Log.InvalidDecorator(run.Logger, metadata.Type.Name, attribute.DecoratedServiceType.Name);
-            run.Skip(DiscoverySkipReason.InvalidDecorator);
+            run.Skip(metadata.Type, DiscoverySkipReason.InvalidDecorator);
             return;
         }
 
@@ -179,16 +192,16 @@ internal static class DiscoveryEngine
     private static void AddOpenGeneric(TypeMetadata metadata, DiscoveryRequest request, List<DiscoveredService> services, DiscoveryRun run)
     {
         var attribute = metadata.OpenGeneric!;
-        var serviceType = ServiceTypeResolver.ResolveOpenGeneric(metadata, attribute.ServiceType, request.NamingConventions);
+        var (serviceType, rule) = ServiceTypeResolver.ResolveOpenGeneric(metadata, attribute.ServiceType, request.NamingConventions);
         if (serviceType is null)
         {
             Log.NoOpenGenericServiceType(run.Logger, metadata.Type.Name);
-            run.Skip(DiscoverySkipReason.NoServiceType);
+            run.Skip(metadata.Type, DiscoverySkipReason.NoServiceType);
             return;
         }
 
         services.Add(new DiscoveredService(metadata.Type, [serviceType], attribute.Lifetime ?? request.Options.DefaultLifetime, attribute.Order, ServiceKey: null,
-            attribute.UseTryAdd || request.Options.UseTryAddByDefault, attribute.Profile, IgnoreInTests: false, metadata.Conditions));
+            attribute.UseTryAdd || request.Options.UseTryAddByDefault, attribute.Profile, IgnoreInTests: false, metadata.Conditions, rule));
     }
 
     private static void AddService(TypeMetadata metadata, DiscoveryRequest request, List<DiscoveredService> services, DiscoveryRun run)
@@ -197,24 +210,34 @@ internal static class DiscoveryEngine
         if (metadata.Type.IsGenericTypeDefinition)
         {
             Log.GenericDefinitionSkipped(run.Logger, metadata.Type.Name);
-            run.Skip(DiscoverySkipReason.GenericDefinition);
+            run.Skip(metadata.Type, DiscoverySkipReason.GenericDefinition);
             return;
         }
 
         if (metadata.IsAmbiguous)
         {
             Log.AmbiguousAttribute(run.Logger, metadata.Type.Name, nameof(ServiceRegistrationAttribute));
-            run.Skip(DiscoverySkipReason.AmbiguousAttribute);
+            run.Skip(metadata.Type, DiscoverySkipReason.AmbiguousAttribute);
             return;
         }
 
-        IReadOnlyList<Type> serviceTypes = attribute.ServiceTypes is { Length: > 0 } explicitTypes
-            ? explicitTypes
-            : [ServiceTypeResolver.ResolveService(metadata, attribute.ServiceType, request.NamingConventions)];
+        IReadOnlyList<Type> serviceTypes;
+        ServiceTypeRule rule;
+        if (attribute.ServiceTypes is { Length: > 0 } explicitTypes)
+        {
+            serviceTypes = explicitTypes;
+            rule = ServiceTypeRule.Explicit;
+        }
+        else
+        {
+            var (serviceType, resolvedRule) = ServiceTypeResolver.ResolveService(metadata, attribute.ServiceType, request.NamingConventions);
+            serviceTypes = [serviceType];
+            rule = resolvedRule;
+        }
 
         // An explicit service type the class does not implement can never be resolved: the container rejects the
         // descriptor when it is built. Skip the class here, as for a decorator, where it can be reported.
-        if (attribute.ServiceType is not null || attribute.ServiceTypes is { Length: > 0 })
+        if (rule == ServiceTypeRule.Explicit)
         {
             foreach (var serviceType in serviceTypes)
             {
@@ -222,13 +245,13 @@ internal static class DiscoveryEngine
                     continue;
 
                 Log.InvalidServiceType(run.Logger, metadata.Type.Name, serviceType.Name);
-                run.Skip(DiscoverySkipReason.InvalidServiceType);
+                run.Skip(metadata.Type, DiscoverySkipReason.InvalidServiceType);
                 return;
             }
         }
 
         services.Add(new DiscoveredService(metadata.Type, serviceTypes, attribute.Lifetime ?? request.Options.DefaultLifetime, attribute.Order, attribute.ServiceKey,
-            attribute.UseTryAdd || request.Options.UseTryAddByDefault, attribute.Profile, attribute.IgnoreInTests, metadata.Conditions));
+            attribute.UseTryAdd || request.Options.UseTryAddByDefault, attribute.Profile, attribute.IgnoreInTests, metadata.Conditions, rule));
     }
 
     private static void RunPlugins(DiscoveryRequest request, DiscoveryResult discovery, DiscoveryRun run, ILogger logger,
@@ -285,7 +308,7 @@ internal static class DiscoveryEngine
                     pluginDecorators.Add(new DiscoveredDecorator(info.ImplementationType, info.DecoratedServiceType ?? info.ServiceType, info.Order, info.Profile));
                 else
                     pluginServices.Add(new DiscoveredService(info.ImplementationType, [info.ServiceType], info.Lifetime, info.Order,
-                        info.ServiceKey, info.UseTryAdd || options.UseTryAddByDefault, info.Profile, info.IgnoreInTests, info.ConditionalAttributes));
+                        info.ServiceKey, info.UseTryAdd || options.UseTryAddByDefault, info.Profile, info.IgnoreInTests, info.ConditionalAttributes, ServiceTypeRule.Plugin));
             }
         }
     }
@@ -305,6 +328,8 @@ internal static class DiscoveryEngine
         var logger = run.Logger;
         var start = run.TimeProvider.GetTimestamp();
         var result = ScopeValidator.ValidateScopes(services);
+        if (run.Report is not null)
+            run.Report.ScopeValidation = result;
 
         var instruments = run.Instruments;
         if (instruments.ScopeValidationDuration.Enabled)
@@ -353,18 +378,18 @@ internal static class DiscoveryEngine
         {
             var type = metadata.Type;
             if (options.TypeExcludeFilters.Count > 0 && options.TypeExcludeFilters.Any(f => f(type)))
-                return Reject(DiscoverySkipReason.TypeExcluded);
+                return Reject(type, DiscoverySkipReason.TypeExcluded);
 
             if (options.TypeIncludeFilters.Count > 0 && !options.TypeIncludeFilters.Any(f => f(type)))
-                return Reject(DiscoverySkipReason.TypeNotIncluded);
+                return Reject(type, DiscoverySkipReason.TypeNotIncluded);
 
             if (!ProfileMatches(metadata.Profile, options.Profile))
-                return Reject(DiscoverySkipReason.ProfileMismatch);
+                return Reject(type, DiscoverySkipReason.ProfileMismatch);
 
             if (options.IsTestEnvironment && metadata.Registration is { IgnoreInTests: true })
-                return Reject(DiscoverySkipReason.TestExcluded);
+                return Reject(type, DiscoverySkipReason.TestExcluded);
 
-            return metadata.Conditions.Length == 0 || ConditionsHold(metadata) || Reject(DiscoverySkipReason.ConditionFailed);
+            return metadata.Conditions.Length == 0 || ConditionsHold(metadata) || Reject(type, DiscoverySkipReason.ConditionFailed);
         }
 
         private bool ConditionsHold(TypeMetadata metadata)
@@ -391,9 +416,9 @@ internal static class DiscoveryEngine
             string.IsNullOrEmpty(activeProfile) || string.IsNullOrEmpty(profile) ||
             string.Equals(profile, activeProfile, StringComparison.OrdinalIgnoreCase);
 
-        private bool Reject(DiscoverySkipReason reason)
+        private bool Reject(Type type, DiscoverySkipReason reason)
         {
-            run.Skip(reason);
+            run.Skip(type, reason);
             return false;
         }
 

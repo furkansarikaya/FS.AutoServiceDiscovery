@@ -30,9 +30,13 @@ internal static class ServiceRegistrar
                     : new ServiceDescriptor(serviceType, service.ServiceKey, service.ImplementationType, service.Lifetime);
 
             if (!Add(services, descriptor, service.UseTryAdd, run))
+            {
+                run.Report?.AddDuplicate(service, serviceType);
                 continue;
+            }
 
             added++;
+            run.Report?.AddRegistered(service, serviceType);
             run.Instruments.RecordRegistered(service.Lifetime, service.ServiceKey is not null, service.ImplementationType.IsGenericTypeDefinition);
             Log.Registered(run.Logger, serviceType.Name, service.ImplementationType.Name, service.Lifetime, service.Order);
         }
@@ -74,7 +78,7 @@ internal static class ServiceRegistrar
         if (existing is null)
         {
             Log.DecoratorTargetMissing(run.Logger, decorator.DecoratorType.Name, decorator.ServiceType.Name);
-            run.Skip(DiscoverySkipReason.DecoratorTargetMissing);
+            run.Skip(decorator.DecoratorType, DiscoverySkipReason.DecoratorTargetMissing);
             return false;
         }
 
@@ -82,6 +86,7 @@ internal static class ServiceRegistrar
         services[services.IndexOf(existing)] = new ServiceDescriptor(decorator.ServiceType, factory.Create, existing.Lifetime);
 
         run.Instruments.DecoratorsApplied.Add(1);
+        run.Report?.AddDecorator(decorator);
         Log.Decorated(run.Logger, decorator.ServiceType.Name, decorator.DecoratorType.Name);
         return true;
     }

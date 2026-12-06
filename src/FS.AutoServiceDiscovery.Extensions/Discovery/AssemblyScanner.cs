@@ -2,23 +2,11 @@ using System.Reflection;
 using System.Runtime.ExceptionServices;
 using FS.AutoServiceDiscovery.Extensions.Caching;
 using FS.AutoServiceDiscovery.Extensions.Diagnostics;
+using FS.AutoServiceDiscovery.Extensions.Reporting;
 using Microsoft.Extensions.Logging;
 using static FS.AutoServiceDiscovery.Extensions.Diagnostics.AutoServiceDiscoveryInstrumentation;
 
 namespace FS.AutoServiceDiscovery.Extensions.Discovery;
-
-/// <summary>How an assembly scan used the scan cache.</summary>
-internal enum ScanCacheResult
-{
-    /// <summary>No cache configured: the assembly was scanned.</summary>
-    Disabled,
-
-    /// <summary>The candidates came from the cache.</summary>
-    Hit,
-
-    /// <summary>Not cached: the assembly was scanned and the result cached.</summary>
-    Miss
-}
 
 /// <summary>
 /// Candidate types of one assembly, how the scan cache was used, how long the scan took (lookup included) and how long

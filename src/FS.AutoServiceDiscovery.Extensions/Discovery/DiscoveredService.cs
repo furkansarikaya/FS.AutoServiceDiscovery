@@ -1,12 +1,14 @@
 using FS.AutoServiceDiscovery.Extensions.Attributes;
 using FS.AutoServiceDiscovery.Extensions.Configuration;
+using FS.AutoServiceDiscovery.Extensions.Reporting;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace FS.AutoServiceDiscovery.Extensions.Discovery;
 
 /// <summary>
 /// A registration that passed every filter and has its service types resolved. One implementation can be registered
-/// under several service types (<see cref="ServiceRegistrationAttribute.ServiceTypes"/>). Immutable.
+/// under several service types (<see cref="ServiceRegistrationAttribute.ServiceTypes"/>); <c>Rule</c> is the rule that
+/// chose them. Immutable.
 /// </summary>
 internal sealed record DiscoveredService(
     Type ImplementationType,
@@ -17,7 +19,8 @@ internal sealed record DiscoveredService(
     bool UseTryAdd,
     string? Profile,
     bool IgnoreInTests,
-    ConditionalServiceAttribute[] Conditions)
+    ConditionalServiceAttribute[] Conditions,
+    ServiceTypeRule Rule)
 {
     public IEnumerable<ServiceRegistrationInfo> ToInfos() => ServiceTypes.Select(serviceType => new ServiceRegistrationInfo
     {

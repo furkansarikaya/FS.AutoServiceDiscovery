@@ -76,6 +76,15 @@ public class AutoServiceOptions
     public IMeterFactory? MeterFactory { get; set; }
 
     /// <summary>
+    /// Gets or sets a callback that receives the <see cref="Reporting.DiscoveryReport"/> of every discovery that uses
+    /// these options: registered services and the rule that chose their service type, skipped classes with the reason,
+    /// decorators, scanned assemblies, scope validation and duration. Called once per discovery, after registration,
+    /// also when a fluent <c>When(...)</c> condition skipped the discovery; not called when discovery throws. The report
+    /// is collected only when this is set. Default is null.
+    /// </summary>
+    public Action<Reporting.DiscoveryReport>? OnDiscoveryCompleted { get; set; }
+
+    /// <summary>
     /// Gets or sets the configuration instance used for conditional service registration.
     /// Required for services that use <see cref="Attributes.ConditionalServiceAttribute"/>.
     /// </summary>
