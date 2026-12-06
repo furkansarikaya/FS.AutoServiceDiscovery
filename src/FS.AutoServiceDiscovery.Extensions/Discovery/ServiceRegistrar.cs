@@ -8,15 +8,25 @@ namespace FS.AutoServiceDiscovery.Extensions.Discovery;
 /// <summary>Last stages of discovery: service descriptors, then decorators.</summary>
 internal static class ServiceRegistrar
 {
-    /// <summary>Adds the descriptors of one discovered service. Returns how many were added.</summary>
+    /// <summary>
+    /// Adds the descriptors of one discovered service, one per service type. Returns how many service types were
+    /// registered.
+    /// </summary>
     public static int Register(IServiceCollection services, DiscoveredService service, ILogger logger)
     {
+        // Several service types on a Singleton/Scoped class must resolve one instance, not one per service type.
+        var shared = service.ServiceTypes.Count > 1 && service.Lifetime != ServiceLifetime.Transient &&
+                     !service.ImplementationType.IsGenericTypeDefinition
+            ? new SharedInstance(service.ImplementationType, service.Lifetime)
+            : null;
+
         var added = 0;
         foreach (var serviceType in service.ServiceTypes)
         {
-            var descriptor = service.ServiceKey is null
-                ? new ServiceDescriptor(serviceType, service.ImplementationType, service.Lifetime)
-                : new ServiceDescriptor(serviceType, service.ServiceKey, service.ImplementationType, service.Lifetime);
+            var descriptor = shared is not null ? shared.Forward(serviceType, service.ServiceKey)
+                : service.ServiceKey is null
+                    ? new ServiceDescriptor(serviceType, service.ImplementationType, service.Lifetime)
+                    : new ServiceDescriptor(serviceType, service.ServiceKey, service.ImplementationType, service.Lifetime);
 
             if (!Add(services, descriptor, service.UseTryAdd, logger))
                 continue;
@@ -31,6 +41,9 @@ internal static class ServiceRegistrar
             logger.LogDebug("Registered: {ServiceType} -> {ImplementationType} ({Lifetime}, Order: {Order})",
                 serviceType.Name, service.ImplementationType.Name, service.Lifetime, service.Order);
         }
+
+        if (shared is not null && added > 0)
+            services.Add(shared.Implementation());
 
         return added;
     }

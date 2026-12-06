@@ -100,22 +100,93 @@ public sealed class ServiceResolutionTests
     }
 
     [Theory, BothPaths]
-    public void Service_types_registers_the_class_once_per_listed_type(DiscoveryPath path)
+    public void Scoped_service_types_share_one_instance_per_scope(DiscoveryPath path)
     {
         var services = Discover.Scan(path, Fixture.Basic);
 
         var reader = Assert.Single(services.For<IDocumentReader>());
         var writer = Assert.Single(services.For<IDocumentWriter>());
-        Assert.Equal(typeof(DocumentStore), reader.ImplementationType);
-        Assert.Equal(typeof(DocumentStore), writer.ImplementationType);
         Assert.Equal(ServiceLifetime.Scoped, reader.Lifetime);
         Assert.Equal(ServiceLifetime.Scoped, writer.Lifetime);
-        Assert.Empty(services.For<DocumentStore>());
+        Assert.False(reader.IsKeyedService);
+        Assert.DoesNotContain(services.For<DocumentStore>(), d => !d.IsKeyedService);
 
         using var provider = services.BuildStrict();
-        using var scope = provider.CreateScope();
-        Assert.IsType<DocumentStore>(scope.ServiceProvider.GetRequiredService<IDocumentReader>());
-        Assert.IsType<DocumentStore>(scope.ServiceProvider.GetRequiredService<IDocumentWriter>());
+        using var first = provider.CreateScope();
+        using var second = provider.CreateScope();
+        var firstReader = Assert.IsType<DocumentStore>(first.ServiceProvider.GetRequiredService<IDocumentReader>());
+        Assert.Same(firstReader, first.ServiceProvider.GetRequiredService<IDocumentWriter>());
+        Assert.NotSame(firstReader, second.ServiceProvider.GetRequiredService<IDocumentReader>());
+    }
+
+    [Theory, BothPaths]
+    public void Singleton_service_types_share_one_instance(DiscoveryPath path)
+    {
+        var services = Discover.Scan(path, Fixture.Generics);
+
+        using var provider = services.BuildStrict();
+        var reader = Assert.IsType<Fixtures.Generics.SharedSingletonStore>(provider.GetRequiredService<Fixtures.Generics.ISharedReader>());
+        Assert.Same(reader, provider.GetRequiredService<Fixtures.Generics.ISharedWriter>());
+        Assert.Equal(ServiceLifetime.Singleton, Assert.Single(services.For<Fixtures.Generics.ISharedReader>()).Lifetime);
+    }
+
+    [Theory, BothPaths]
+    public void Keyed_service_types_share_one_instance_under_the_key(DiscoveryPath path)
+    {
+        var services = Discover.Scan(path, Fixture.Generics);
+
+        var reader = Assert.Single(services.For<Fixtures.Generics.IKeyedReader>());
+        Assert.Equal("primary", reader.ServiceKey);
+        using var provider = services.BuildStrict();
+        var resolved = provider.GetRequiredKeyedService<Fixtures.Generics.IKeyedReader>("primary");
+        Assert.Same(resolved, provider.GetRequiredKeyedService<Fixtures.Generics.IKeyedWriter>("primary"));
+        Assert.Null(provider.GetService<Fixtures.Generics.IKeyedReader>());
+    }
+
+    [Theory, BothPaths]
+    public void Transient_service_types_stay_separate_registrations(DiscoveryPath path)
+    {
+        var services = Discover.Scan(path, Fixture.Generics);
+
+        Assert.Equal(typeof(Fixtures.Generics.TransientStore), Assert.Single(services.For<Fixtures.Generics.ITransientReader>()).ImplementationType);
+        Assert.Equal(typeof(Fixtures.Generics.TransientStore), Assert.Single(services.For<Fixtures.Generics.ITransientWriter>()).ImplementationType);
+        Assert.Empty(services.For<Fixtures.Generics.TransientStore>());
+    }
+
+    [Fact]
+    public void Shared_instance_with_TryAdd_registers_only_the_missing_service_types()
+    {
+        var existing = new Fixtures.Generics.SharedSingletonStore();
+        var services = new ServiceCollection();
+        services.AddSingleton<Fixtures.Generics.ISharedReader>(existing);
+
+        services.AddAutoServices(o => o.UseTryAddByDefault = true, Fixture.Generics);
+
+        Assert.Same(existing, Assert.Single(services.For<Fixtures.Generics.ISharedReader>()).ImplementationInstance);
+        using var provider = services.BuildStrict();
+        var writer = provider.GetRequiredService<Fixtures.Generics.ISharedWriter>();
+        Assert.NotSame(existing, writer);
+        Assert.Same(writer, provider.GetRequiredService<Fixtures.Generics.ISharedWriter>());
+    }
+
+    [Fact]
+    public void Shared_instance_with_TryAdd_adds_nothing_when_every_service_type_exists()
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton<Fixtures.Generics.ISharedReader>(new Fixtures.Generics.SharedSingletonStore());
+        services.AddSingleton<Fixtures.Generics.ISharedWriter>(new Fixtures.Generics.SharedSingletonStore());
+
+        services.AddAutoServices(o => o.UseTryAddByDefault = true, Fixture.Generics);
+
+        Assert.Empty(services.For<Fixtures.Generics.SharedSingletonStore>());
+    }
+
+    [Fact]
+    public void Shared_instance_is_validated_for_captive_dependencies()
+    {
+        var services = new ServiceCollection().AddAutoServices(Fixture.Generics);
+
+        Assert.True(FS.AutoServiceDiscovery.Extensions.Validation.ScopeValidator.ValidateScopes(services).IsValid);
     }
 
     [Theory, BothPaths]

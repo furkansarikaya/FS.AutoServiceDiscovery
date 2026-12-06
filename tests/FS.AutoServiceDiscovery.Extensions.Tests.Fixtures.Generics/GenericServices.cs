@@ -86,3 +86,26 @@ public interface IDefaultLifetimeHandler<T>;
 
 [OpenGenericRegistration]
 public sealed class DefaultLifetimeHandler<T> : IDefaultLifetimeHandler<T>;
+
+// ── Several service types on one class: Singleton/Scoped share one instance across them ──
+
+public interface ISharedReader;
+
+public interface ISharedWriter;
+
+[ServiceRegistration(ServiceLifetime.Singleton, ServiceTypes = new[] { typeof(ISharedReader), typeof(ISharedWriter) })]
+public sealed class SharedSingletonStore : ISharedReader, ISharedWriter;
+
+public interface ITransientReader;
+
+public interface ITransientWriter;
+
+[ServiceRegistration(ServiceLifetime.Transient, ServiceTypes = new[] { typeof(ITransientReader), typeof(ITransientWriter) })]
+public sealed class TransientStore : ITransientReader, ITransientWriter;
+
+public interface IKeyedReader;
+
+public interface IKeyedWriter;
+
+[ServiceRegistration(ServiceLifetime.Singleton, ServiceKey = "primary", ServiceTypes = new[] { typeof(IKeyedReader), typeof(IKeyedWriter) })]
+public sealed class KeyedSharedStore : IKeyedReader, IKeyedWriter;

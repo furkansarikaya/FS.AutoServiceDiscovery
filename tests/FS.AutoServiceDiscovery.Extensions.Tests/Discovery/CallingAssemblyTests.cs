@@ -45,7 +45,7 @@ public sealed class CallingAssemblyTests
         };
 
         Assert.Single(services.For<ISingletonClock>());
-        Assert.All(services, d => Assert.Equal(Fixture.Basic, (d.IsKeyedService ? d.KeyedImplementationType : d.ImplementationType)!.Assembly));
+        Assert.All(services, d => Assert.Equal(Fixture.Basic, d.ConstructedType()!.Assembly));
         if (entryPoint.Contains("Plugin", StringComparison.Ordinal))
             Assert.Contains($"Discover:{Fixture.Basic.GetName().Name}", plugin.Calls);
     }

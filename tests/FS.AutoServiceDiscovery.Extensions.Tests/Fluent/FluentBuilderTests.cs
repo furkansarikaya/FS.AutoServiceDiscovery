@@ -60,7 +60,7 @@ public sealed class FluentBuilderTests
         CallingAssembly.ConfigureAutoServicesFromCurrentAssembly(services);
 
         Assert.Single(services.For<ISingletonClock>());
-        Assert.All(services, d => Assert.Equal(Fixture.Basic, (d.IsKeyedService ? d.KeyedImplementationType : d.ImplementationType)!.Assembly));
+        Assert.All(services, d => Assert.Equal(Fixture.Basic, d.ConstructedType()!.Assembly));
     }
 
     [Fact]
