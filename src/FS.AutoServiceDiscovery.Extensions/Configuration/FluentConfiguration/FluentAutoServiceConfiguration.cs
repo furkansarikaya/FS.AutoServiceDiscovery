@@ -29,9 +29,7 @@ public class FluentAutoServiceConfiguration : IFluentAutoServiceConfiguration
     private readonly List<string> _excludedNamespaces = [];
     private readonly List<Func<ConfigurationContext, bool>> _conditions = [];
     private readonly List<INamingConvention> _namingConventions = [];
-    private readonly List<Type> _namingConventionTypes = [];
     private readonly List<IServiceDiscoveryPlugin> _plugins = [];
-    private readonly List<Type> _pluginTypes = [];
     private readonly List<Func<ConfigurationContext, ConfigurationValidationResult>> _validationRules = [];
 
     private string? _profile;
@@ -328,19 +326,17 @@ public class FluentAutoServiceConfiguration : IFluentAutoServiceConfiguration
     }
 
     /// <summary>
-    /// Adds a custom naming convention using a type that will be instantiated via dependency injection.
-    /// This allows naming conventions to have their own dependencies injected during construction.
+    /// Adds a custom naming convention of the given type, created with its public parameterless constructor.
     /// </summary>
     /// <typeparam name="TNamingConvention">
     /// The type of naming convention to add. Must implement INamingConvention and have
-    /// a constructor that can be satisfied by the dependency injection container.
+    /// a public parameterless constructor.
     /// </typeparam>
     /// <returns>The configuration instance for method chaining.</returns>
     public IFluentAutoServiceConfiguration WithNamingConvention<TNamingConvention>()
-        where TNamingConvention : class, INamingConvention
+        where TNamingConvention : class, INamingConvention, new()
     {
-        _namingConventionTypes.Add(typeof(TNamingConvention));
-        return this;
+        return WithNamingConvention(new TNamingConvention());
     }
 
     /// <summary>
@@ -362,19 +358,17 @@ public class FluentAutoServiceConfiguration : IFluentAutoServiceConfiguration
     }
 
     /// <summary>
-    /// Adds a service discovery plugin using a type that will be instantiated via dependency injection.
-    /// This allows plugins to have their own dependencies injected during construction.
+    /// Adds a service discovery plugin of the given type, created with its public parameterless constructor.
     /// </summary>
     /// <typeparam name="TPlugin">
     /// The type of plugin to add. Must implement IServiceDiscoveryPlugin and have
-    /// a constructor that can be satisfied by the dependency injection container.
+    /// a public parameterless constructor.
     /// </typeparam>
     /// <returns>The configuration instance for method chaining.</returns>
     public IFluentAutoServiceConfiguration WithPlugin<TPlugin>()
-        where TPlugin : class, IServiceDiscoveryPlugin
+        where TPlugin : class, IServiceDiscoveryPlugin, new()
     {
-        _pluginTypes.Add(typeof(TPlugin));
-        return this;
+        return WithPlugin(new TPlugin());
     }
 
     /// <summary>
@@ -491,12 +485,19 @@ public class FluentAutoServiceConfiguration : IFluentAutoServiceConfiguration
             EnablePerformanceMetrics = _performanceOptimizations,
             TypeExcludeFilters = new List<Func<Type, bool>>(_typeFilters),
             TypeIncludeFilters = new List<Func<Type, bool>>(_includeFilters),
+            DefaultLifetime = _defaultLifetime ?? ServiceLifetime.Scoped,
             // When(...) conditions gate the whole discovery (AND): evaluated once, against the final context.
             SkipDiscovery = !_conditions.TrueForAll(condition => condition(Context))
         };
 
         return options;
     }
+
+    /// <summary>The naming conventions added with <c>WithNamingConvention</c>, in the order they were added.</summary>
+    internal IReadOnlyList<INamingConvention> NamingConventions => _namingConventions;
+
+    /// <summary>The plugins added with <c>WithPlugin</c>, in the order they were added.</summary>
+    internal IReadOnlyList<IServiceDiscoveryPlugin> Plugins => _plugins;
 
     /// <summary>
     /// Updates the configuration context with current settings.

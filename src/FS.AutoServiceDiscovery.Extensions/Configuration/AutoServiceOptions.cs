@@ -1,5 +1,6 @@
 using FS.AutoServiceDiscovery.Extensions.Caching;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace FS.AutoServiceDiscovery.Extensions.Configuration;
 
@@ -90,6 +91,12 @@ public class AutoServiceOptions
     /// Default is false.
     /// </summary>
     public bool EnablePlugins { get; set; } = false;
+
+    /// <summary>
+    /// Gets or sets the lifetime of services whose <see cref="Attributes.ServiceRegistrationAttribute"/> or
+    /// <see cref="Attributes.OpenGenericRegistrationAttribute"/> was declared without a lifetime. Default is Scoped.
+    /// </summary>
+    public ServiceLifetime DefaultLifetime { get; set; } = ServiceLifetime.Scoped;
 
     /// <summary>
     /// Gets or sets whether to use TryAdd pattern globally for all service registrations.

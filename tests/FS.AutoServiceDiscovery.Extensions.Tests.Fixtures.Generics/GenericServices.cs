@@ -74,3 +74,15 @@ public interface IMisattributed<T>;
 /// <summary>[ServiceRegistration] on a generic type definition: skipped with a warning (use [OpenGenericRegistration]).</summary>
 [ServiceRegistration(ServiceLifetime.Scoped)]
 public sealed class Misattributed<T> : IMisattributed<T>;
+
+// ── Declared without a lifetime: the discovery's DefaultLifetime applies ──
+
+public interface IDefaultLifetimeService;
+
+[ServiceRegistration]
+public sealed class DefaultLifetimeService : IDefaultLifetimeService;
+
+public interface IDefaultLifetimeHandler<T>;
+
+[OpenGenericRegistration]
+public sealed class DefaultLifetimeHandler<T> : IDefaultLifetimeHandler<T>;

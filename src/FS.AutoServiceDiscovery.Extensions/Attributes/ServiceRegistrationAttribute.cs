@@ -6,7 +6,6 @@ namespace FS.AutoServiceDiscovery.Extensions.Attributes;
 /// Marks a class for automatic service registration in the dependency injection container.
 /// This attribute enables convention-based service discovery and registration.
 /// </summary>
-/// <param name="lifetime">The service lifetime (Singleton, Scoped, or Transient)</param>
 /// <example>
 /// <code>
 /// [ServiceRegistration(ServiceLifetime.Scoped)]
@@ -36,12 +35,30 @@ namespace FS.AutoServiceDiscovery.Extensions.Attributes;
 /// <seealso cref="DecoratorServiceAttribute"/>
 /// <seealso cref="ConditionalServiceAttribute"/>
 [AttributeUsage(AttributeTargets.Class, AllowMultiple = false, Inherited = false)]
-public class ServiceRegistrationAttribute(ServiceLifetime lifetime) : Attribute
+public class ServiceRegistrationAttribute : Attribute
 {
     /// <summary>
-    /// Gets the service lifetime for dependency injection registration.
+    /// Registers the class with the default lifetime of the discovery: <c>AutoServiceOptions.DefaultLifetime</c>
+    /// (Scoped unless configured, e.g. with the fluent <c>WithDefaultLifetime</c>).
     /// </summary>
-    public ServiceLifetime Lifetime { get; } = lifetime;
+    public ServiceRegistrationAttribute()
+    {
+    }
+
+    /// <summary>
+    /// Registers the class with the given lifetime.
+    /// </summary>
+    /// <param name="lifetime">The service lifetime (Singleton, Scoped, or Transient).</param>
+    public ServiceRegistrationAttribute(ServiceLifetime lifetime)
+    {
+        Lifetime = lifetime;
+    }
+
+    /// <summary>
+    /// Gets the service lifetime for dependency injection registration, or null when the attribute was declared
+    /// without one and the discovery's default lifetime applies.
+    /// </summary>
+    public ServiceLifetime? Lifetime { get; }
     
     /// <summary>
     /// Gets or sets the registration order. Services with lower order values are registered first.

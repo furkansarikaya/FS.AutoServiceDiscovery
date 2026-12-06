@@ -160,16 +160,15 @@ public interface IFluentAutoServiceConfiguration
     IFluentAutoServiceConfiguration WithNamingConvention(INamingConvention convention);
 
     /// <summary>
-    /// Adds a custom naming convention using a type that will be instantiated via dependency injection.
-    /// This allows naming conventions to have their own dependencies injected during construction.
+    /// Adds a custom naming convention of the given type, created with its public parameterless constructor.
     /// </summary>
     /// <typeparam name="TNamingConvention">
     /// The type of naming convention to add. Must implement INamingConvention and have
-    /// a constructor that can be satisfied by the dependency injection container.
+    /// a public parameterless constructor.
     /// </typeparam>
     /// <returns>The configuration instance for method chaining.</returns>
     IFluentAutoServiceConfiguration WithNamingConvention<TNamingConvention>()
-        where TNamingConvention : class, INamingConvention;
+        where TNamingConvention : class, INamingConvention, new();
 
     /// <summary>
     /// Adds a service discovery plugin to extend the discovery process with custom logic.
@@ -184,16 +183,15 @@ public interface IFluentAutoServiceConfiguration
     IFluentAutoServiceConfiguration WithPlugin(IServiceDiscoveryPlugin plugin);
 
     /// <summary>
-    /// Adds a service discovery plugin using a type that will be instantiated via dependency injection.
-    /// This allows plugins to have their own dependencies injected during construction.
+    /// Adds a service discovery plugin of the given type, created with its public parameterless constructor.
     /// </summary>
     /// <typeparam name="TPlugin">
     /// The type of plugin to add. Must implement IServiceDiscoveryPlugin and have
-    /// a constructor that can be satisfied by the dependency injection container.
+    /// a public parameterless constructor.
     /// </typeparam>
     /// <returns>The configuration instance for method chaining.</returns>
     IFluentAutoServiceConfiguration WithPlugin<TPlugin>()
-        where TPlugin : class, IServiceDiscoveryPlugin;
+        where TPlugin : class, IServiceDiscoveryPlugin, new();
 
     /// <summary>
     /// Enables or disables performance optimizations such as caching and parallel processing.

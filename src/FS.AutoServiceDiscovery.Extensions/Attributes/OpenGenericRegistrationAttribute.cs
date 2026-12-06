@@ -30,15 +30,32 @@ namespace FS.AutoServiceDiscovery.Extensions.Attributes;
 /// they do to other registrations.
 /// </para>
 /// </remarks>
-/// <param name="lifetime">The service lifetime (Singleton, Scoped, or Transient)</param>
 /// <seealso cref="ServiceRegistrationAttribute"/>
 [AttributeUsage(AttributeTargets.Class, AllowMultiple = false, Inherited = false)]
-public class OpenGenericRegistrationAttribute(ServiceLifetime lifetime) : Attribute
+public class OpenGenericRegistrationAttribute : Attribute
 {
     /// <summary>
-    /// Gets the service lifetime for dependency injection registration.
+    /// Registers the class with the default lifetime of the discovery: <c>AutoServiceOptions.DefaultLifetime</c>
+    /// (Scoped unless configured, e.g. with the fluent <c>WithDefaultLifetime</c>).
     /// </summary>
-    public ServiceLifetime Lifetime { get; } = lifetime;
+    public OpenGenericRegistrationAttribute()
+    {
+    }
+
+    /// <summary>
+    /// Registers the class with the given lifetime.
+    /// </summary>
+    /// <param name="lifetime">The service lifetime (Singleton, Scoped, or Transient).</param>
+    public OpenGenericRegistrationAttribute(ServiceLifetime lifetime)
+    {
+        Lifetime = lifetime;
+    }
+
+    /// <summary>
+    /// Gets the service lifetime for dependency injection registration, or null when the attribute was declared
+    /// without one and the discovery's default lifetime applies.
+    /// </summary>
+    public ServiceLifetime? Lifetime { get; }
 
     /// <summary>
     /// Gets or sets the explicit open generic service type to register.

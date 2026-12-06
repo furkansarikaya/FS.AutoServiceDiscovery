@@ -230,7 +230,7 @@ public static class FluentServiceCollectionExtensions
 public class FluentAutoServiceConfigurationBuilder
 {
     private readonly IServiceCollection _services;
-    private readonly IFluentAutoServiceConfiguration _configuration;
+    private readonly FluentAutoServiceConfiguration _configuration;
     private readonly Assembly _callingAssembly;
     private bool _enableScopeValidation;
     private bool _throwOnScopeViolation;
@@ -439,15 +439,14 @@ public class FluentAutoServiceConfigurationBuilder
     }
 
     /// <summary>
-    /// Adds a custom naming convention using a type that will be instantiated via dependency injection.
-    /// This allows naming conventions to have their own dependencies injected during construction.
+    /// Adds a custom naming convention of the given type, created with its public parameterless constructor.
     /// </summary>
     /// <typeparam name="TNamingConvention">
     /// The type of naming convention to add.
     /// </typeparam>
     /// <returns>This builder instance for method chaining.</returns>
     public FluentAutoServiceConfigurationBuilder WithNamingConvention<TNamingConvention>()
-        where TNamingConvention : class, INamingConvention
+        where TNamingConvention : class, INamingConvention, new()
     {
         _configuration.WithNamingConvention<TNamingConvention>();
         return this;
@@ -469,15 +468,14 @@ public class FluentAutoServiceConfigurationBuilder
     }
 
     /// <summary>
-    /// Adds a service discovery plugin using a type that will be instantiated via dependency injection.
-    /// This allows plugins to have their own dependencies injected during construction.
+    /// Adds a service discovery plugin of the given type, created with its public parameterless constructor.
     /// </summary>
     /// <typeparam name="TPlugin">
     /// The type of plugin to add.
     /// </typeparam>
     /// <returns>This builder instance for method chaining.</returns>
     public FluentAutoServiceConfigurationBuilder WithPlugin<TPlugin>()
-        where TPlugin : class, IServiceDiscoveryPlugin
+        where TPlugin : class, IServiceDiscoveryPlugin, new()
     {
         _configuration.WithPlugin<TPlugin>();
         return this;
@@ -553,24 +551,6 @@ public class FluentAutoServiceConfigurationBuilder
     public FluentAutoServiceConfigurationBuilder WithValidation(Func<ConfigurationContext, ConfigurationValidationResult> validationRule)
     {
         _configuration.WithValidation(validationRule);
-        return this;
-    }
-
-    /// <summary>
-    /// Enables or disables keyed services support for the discovery process.
-    /// When enabled, services with ServiceKey attributes will be registered as keyed services.
-    /// </summary>
-    /// <param name="enabled">True to enable keyed services support, false to disable.</param>
-    /// <returns>This builder instance for method chaining.</returns>
-    /// <remarks>
-    /// Keyed services require .NET 8.0 or later. When enabled, services decorated with
-    /// ServiceKey in their <see cref="Attributes.ServiceRegistrationAttribute"/> will be
-    /// registered using the keyed service APIs.
-    /// </remarks>
-    public FluentAutoServiceConfigurationBuilder WithKeyedServices(bool enabled = true)
-    {
-        // Keyed services are handled automatically based on ServiceKey attribute property.
-        // This method serves as a documentation marker for discoverability.
         return this;
     }
 
@@ -661,6 +641,14 @@ public class FluentAutoServiceConfigurationBuilder
         options.ThrowOnScopeViolation = _throwOnScopeViolation;
         options.UseTryAddByDefault = _useTryAddByDefault;
 
-        return DiscoveryEngine.Register(_services, new DiscoveryRequest { Options = options, Assemblies = assemblies });
+        return DiscoveryEngine.Register(_services, new DiscoveryRequest
+        {
+            Options = options,
+            Assemblies = assemblies,
+            Plugins = _configuration.Plugins,
+            NamingConventions = _configuration.NamingConventions.Count == 0
+                ? null
+                : new NamingConventionResolver(_configuration.NamingConventions)
+        });
     }
 }

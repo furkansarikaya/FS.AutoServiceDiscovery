@@ -176,7 +176,7 @@ internal static class DiscoveryEngine
             return;
         }
 
-        services.Add(new DiscoveredService(metadata.Type, [serviceType], attribute.Lifetime, attribute.Order, ServiceKey: null,
+        services.Add(new DiscoveredService(metadata.Type, [serviceType], attribute.Lifetime ?? request.Options.DefaultLifetime, attribute.Order, ServiceKey: null,
             attribute.UseTryAdd || request.Options.UseTryAddByDefault, attribute.Profile, IgnoreInTests: false, metadata.Conditions));
     }
 
@@ -196,7 +196,7 @@ internal static class DiscoveryEngine
             ? explicitTypes
             : [ServiceTypeResolver.ResolveService(metadata, attribute.ServiceType, request.NamingConventions)];
 
-        services.Add(new DiscoveredService(metadata.Type, serviceTypes, attribute.Lifetime, attribute.Order, attribute.ServiceKey,
+        services.Add(new DiscoveredService(metadata.Type, serviceTypes, attribute.Lifetime ?? request.Options.DefaultLifetime, attribute.Order, attribute.ServiceKey,
             attribute.UseTryAdd || request.Options.UseTryAddByDefault, attribute.Profile, attribute.IgnoreInTests, metadata.Conditions));
     }
 
