@@ -1,7 +1,7 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
     <PropertyGroup>
-        <TargetFramework>net10.0</TargetFramework>
+        <TargetFramework>net11.0</TargetFramework>
         <ImplicitUsings>enable</ImplicitUsings>
         <Nullable>enable</Nullable>
         <GeneratePackageOnBuild>true</GeneratePackageOnBuild>
@@ -9,14 +9,14 @@
 
         <!-- Package Information -->
         <PackageId>FS.AutoServiceDiscovery.Extensions</PackageId>
-        <Version>10.0.5</Version>
+        <Version>11.0.0</Version>
         <Authors>Furkan SARIKAYA</Authors>
         <Company>Furkan SARIKAYA</Company>
         <Description>Convention-based automatic service registration for .NET applications. Discovers and registers Services, Repositories, and other dependencies with minimal configuration. Supports multiple lifetime scopes and custom naming conventions.</Description>
         <Copyright>Copyright © Furkan Sarıkaya 2025-2026</Copyright>
 
         <!-- Package Metadata -->
-        <PackageTags>dependency-injection;di;ioc;service-registration;convention-based;dotnet;net10;keyed-services;open-generics;decorator-pattern</PackageTags>
+        <PackageTags>dependency-injection;di;ioc;service-registration;convention-based;dotnet;net11;keyed-services;open-generics;decorator-pattern</PackageTags>
         <PackageProjectUrl>https://github.com/furkansarikaya/FS.AutoServiceDiscovery</PackageProjectUrl>
         <RepositoryUrl>https://github.com/furkansarikaya/FS.AutoServiceDiscovery</RepositoryUrl>
         <RepositoryType>git</RepositoryType>
@@ -35,7 +35,7 @@
 
         <!-- Production Readiness -->
         <Deterministic>true</Deterministic>
-        <ContinuousIntegrationBuild Condition="'$(CI)' == 'true'">true</ContinuousIntegrationBuild>
+        <ContinuousIntegrationBuild Condition="'$(CI)' == 'true' Or '$(GITHUB_ACTIONS)' == 'true'">true</ContinuousIntegrationBuild>
         <EmbedUntrackedSources>true</EmbedUntrackedSources>
         <PublishRepositoryUrl>true</PublishRepositoryUrl>
         <IncludeSymbols>true</IncludeSymbols>
@@ -48,14 +48,16 @@
         <NoWarn>$(NoWarn);1591</NoWarn>
     </PropertyGroup>
 
-    <!-- Package Dependencies -->
+    <!-- Package Dependencies:
+         Microsoft.Extensions.DependencyInjection.Abstractions, Logging.Abstractions and Configuration.Abstractions
+         ship in the Microsoft.NETCore.App shared framework starting with .NET 11; referencing them reports NU1510. -->
     <ItemGroup>
-        <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.5" />
-        <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="10.0.5" />
-        <PackageReference Include="Microsoft.Extensions.DependencyModel" Version="10.0.5" />
-        <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.5" />
-        <PackageReference Include="Microsoft.Extensions.Configuration.Abstractions" Version="10.0.5" />
-        <PackageReference Include="Microsoft.Extensions.Configuration.Binder" Version="10.0.5" />
+        <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="11.0.0" />
+        <PackageReference Include="Microsoft.Extensions.Configuration.Binder" Version="11.0.0" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <InternalsVisibleTo Include="FS.AutoServiceDiscovery.Extensions.Tests" />
     </ItemGroup>
 
     <!-- Include README in package -->
