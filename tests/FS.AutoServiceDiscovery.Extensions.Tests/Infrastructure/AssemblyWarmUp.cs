@@ -7,8 +7,9 @@ namespace FS.AutoServiceDiscovery.Extensions.Tests.Infrastructure;
 
 /// <summary>
 /// Pushes every fixture assembly through both discovery paths, the fluent builder and the DI container (and Roslyn
-/// through the source generator) once before any test starts. The first discovery pays for JIT, reflection metadata and container code generation; without
-/// this fixture that cost lands on whichever test happens to run first, so its duration changes from run to run.
+/// through the source generator and the analyzer) once before any test starts. The first discovery pays for JIT,
+/// reflection metadata and container code generation; without this fixture that cost lands on whichever test happens
+/// to run first, so its duration changes from run to run.
 /// Only the warm-up's own service collections are touched; the process-wide scan caches it fills hold the same
 /// unfiltered scan results any test would produce.
 /// </summary>
@@ -56,6 +57,7 @@ public sealed class AssemblyWarmUp : IAsyncLifetime
 
         // Roslyn: the first compilation, generator run and emit JIT-compile a large part of the compiler.
         SourceGeneration.ServiceManifestGeneratorTests.WarmUp();
+        SourceGeneration.AttributeUsageAnalyzerTests.WarmUp();
 
         return ValueTask.CompletedTask;
     }

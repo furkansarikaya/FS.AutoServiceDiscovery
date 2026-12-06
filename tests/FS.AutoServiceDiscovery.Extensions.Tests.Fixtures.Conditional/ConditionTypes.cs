@@ -48,6 +48,7 @@ public sealed class TenantService : ITenantService;
 
 public interface IMisconfigured;
 
+#pragma warning disable ASD005 // deliberate misuse: the tests pin the run-time skip
 [ServiceRegistration(ServiceLifetime.Scoped)]
 [ConditionalService(typeof(NotACondition))]
 public sealed class NotAConditionService : IMisconfigured;
@@ -55,3 +56,4 @@ public sealed class NotAConditionService : IMisconfigured;
 [ServiceRegistration(ServiceLifetime.Scoped)]
 [ConditionalService(typeof(ParameterizedCondition))]
 public sealed class ParameterizedConditionService : IMisconfigured;
+#pragma warning restore ASD005

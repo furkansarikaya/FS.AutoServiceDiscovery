@@ -78,8 +78,10 @@ public sealed class PlainHelper : IPlainHelper;
 public interface IAbstractBase;
 
 /// <summary>Abstract types are never registered, even with the attribute.</summary>
+#pragma warning disable ASD006 // deliberate misuse: the tests pin the run-time skip
 [ServiceRegistration(ServiceLifetime.Scoped)]
 public abstract class AbstractBaseService : IAbstractBase;
+#pragma warning restore ASD006
 
 // ── Multiple service types ──
 

@@ -72,8 +72,10 @@ public sealed class FeatureStore<T> : IFeatureStore<T>;
 public interface IMisattributed<T>;
 
 /// <summary>[ServiceRegistration] on a generic type definition: skipped with a warning (use [OpenGenericRegistration]).</summary>
+#pragma warning disable ASD004 // deliberate misuse: the tests pin the run-time skip
 [ServiceRegistration(ServiceLifetime.Scoped)]
 public sealed class Misattributed<T> : IMisattributed<T>;
+#pragma warning restore ASD004
 
 // ── Declared without a lifetime: the discovery's DefaultLifetime applies ──
 

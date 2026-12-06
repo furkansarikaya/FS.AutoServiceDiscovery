@@ -98,8 +98,10 @@ public sealed class Greeter : IGreeter
     public string Greet() => "hello";
 }
 
+#pragma warning disable ASD001 // deliberate misuse: the tests pin the run-time skip
 [DecoratorService(typeof(IGreeter))]
 public sealed class NotAGreeterDecorator;
+#pragma warning restore ASD001
 
 // ── Decorator for a service no scanned type implements: applies to a manual registration if there is one ──
 

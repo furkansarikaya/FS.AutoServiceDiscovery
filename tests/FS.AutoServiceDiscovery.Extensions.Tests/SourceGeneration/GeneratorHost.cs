@@ -50,6 +50,10 @@ internal static class GeneratorHost
     public static string? Manifest(GeneratorRunResult result) =>
         result.GeneratedSources.SingleOrDefault(s => s.HintName == "ServiceManifest.g.cs").SourceText?.ToString();
 
+    /// <summary>Runs <see cref="AttributeUsageAnalyzer"/> on <paramref name="compilation"/>.</summary>
+    public static Task<ImmutableArray<Diagnostic>> Analyze(Compilation compilation) =>
+        compilation.WithAnalyzers([new AttributeUsageAnalyzer()]).GetAnalyzerDiagnosticsAsync(TestContext.Current.CancellationToken);
+
     public static void AssertNoErrors(Compilation compilation) =>
         Assert.Empty(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => d.ToString()));
 

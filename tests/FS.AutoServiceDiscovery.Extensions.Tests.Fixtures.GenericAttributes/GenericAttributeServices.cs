@@ -58,6 +58,7 @@ public sealed class DerivedContract : ContractBase;
 public interface IUnrelatedContract;
 
 /// <summary>Does not implement the type argument: skipped (invalid_service_type).</summary>
+#pragma warning disable ASD002 // deliberate misuse: the tests pin the run-time skip
 [ServiceRegistration<IUnrelatedContract>(ServiceLifetime.Scoped)]
 public sealed class NotImplementingTypeArgument;
 
@@ -74,13 +75,16 @@ public interface IListedB;
 /// <summary>One of ServiceTypes is not implemented: the whole class is skipped.</summary>
 [ServiceRegistration(ServiceLifetime.Scoped, ServiceTypes = [typeof(IListedA), typeof(IListedB)])]
 public sealed class PartlyListed : IListedA;
+#pragma warning restore ASD002
 
 public interface IBothForms;
 
 /// <summary>Both attribute forms: ambiguous, skipped.</summary>
+#pragma warning disable ASD003 // deliberate misuse: the tests pin the run-time skip
 [ServiceRegistration(ServiceLifetime.Scoped)]
 [ServiceRegistration<IBothForms>(ServiceLifetime.Singleton)]
 public sealed class BothForms : IBothForms;
+#pragma warning restore ASD003
 
 // ── [DecoratorService<TService>] ──
 
@@ -108,17 +112,21 @@ public sealed class ProfiledGreeter(IGreeter inner) : IGreeter
 }
 
 /// <summary>Does not implement the decorated type: skipped (invalid_decorator).</summary>
+#pragma warning disable ASD001 // deliberate misuse: the tests pin the run-time skip
 [DecoratorService<IGreeter>]
 public sealed class WrongDecorator;
+#pragma warning restore ASD001
 
 public interface IDecoratedBoth
 {
 }
 
 /// <summary>Both decorator forms: ambiguous, skipped.</summary>
+#pragma warning disable ASD003 // deliberate misuse: the tests pin the run-time skip
 [DecoratorService(typeof(IDecoratedBoth))]
 [DecoratorService<IDecoratedBoth>]
 public sealed class BothDecoratorForms : IDecoratedBoth;
+#pragma warning restore ASD003
 
 // ── [ConditionalService<TCondition>] ──
 

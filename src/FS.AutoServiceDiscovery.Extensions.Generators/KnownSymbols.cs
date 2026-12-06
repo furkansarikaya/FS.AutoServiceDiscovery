@@ -46,4 +46,32 @@ internal static class KnownSymbols
 
         return AttributeRole.None;
     }
+
+    /// <summary>
+    /// The type argument of the library's generic attribute form that <paramref name="attributeClass"/> is or derives
+    /// from (<c>ServiceRegistrationAttribute&lt;TService&gt;</c>, <c>DecoratorServiceAttribute&lt;TService&gt;</c>);
+    /// null for the plain forms.
+    /// </summary>
+    public static ITypeSymbol? GenericArgument(INamedTypeSymbol? attributeClass)
+    {
+        for (var type = attributeClass; type is not null; type = type.BaseType)
+        {
+            if (type.ContainingAssembly?.Name == LibraryAssembly)
+                return type.Arity == 1 ? type.TypeArguments[0] : null;
+        }
+
+        return null;
+    }
+
+    /// <summary>Whether the type or a type it is nested in is generic: the runtime type is a generic type definition.</summary>
+    public static bool IsInGeneric(INamedTypeSymbol type)
+    {
+        for (var current = type; current is not null; current = current.ContainingType)
+        {
+            if (current.Arity > 0)
+                return true;
+        }
+
+        return false;
+    }
 }

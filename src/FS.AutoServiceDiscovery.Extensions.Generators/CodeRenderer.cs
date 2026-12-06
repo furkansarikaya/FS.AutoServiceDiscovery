@@ -73,20 +73,9 @@ internal sealed class CodeRenderer(Compilation compilation)
     public static string TypeOfOperand(ITypeSymbol type) => type switch
     {
         INamedTypeSymbol { IsUnboundGenericType: true } unbound => Unbound(unbound.OriginalDefinition),
-        INamedTypeSymbol named when ReferenceEquals(named, named.OriginalDefinition) && IsInGeneric(named) => Unbound(named),
+        INamedTypeSymbol named when ReferenceEquals(named, named.OriginalDefinition) && KnownSymbols.IsInGeneric(named) => Unbound(named),
         _ => TypeName(type)
     };
-
-    private static bool IsInGeneric(INamedTypeSymbol type)
-    {
-        for (var current = type; current is not null; current = current.ContainingType)
-        {
-            if (current.Arity > 0)
-                return true;
-        }
-
-        return false;
-    }
 
     private static string Unbound(INamedTypeSymbol definition)
     {
