@@ -104,6 +104,41 @@ public sealed class PerformanceMetricsCollectorTests
     }
 
     [Fact]
+    public void Custom_metric_tracks_count_total_min_and_max()
+    {
+        var collector = new PerformanceMetricsCollector();
+
+        collector.RecordCustomMetric("m", 0);
+        collector.RecordCustomMetric("m", 5.25);
+        collector.RecordCustomMetric("m", 2.5);
+
+        Assert.Equal((3L, 7.75, 0d, 5.25), collector.GetCustomMetric("m"));
+        Assert.Null(collector.GetCustomMetric("other"));
+    }
+
+    [Fact]
+    public void Custom_metric_handles_negative_values()
+    {
+        var collector = new PerformanceMetricsCollector();
+
+        collector.RecordCustomMetric("m", -3);
+        collector.RecordCustomMetric("m", -1);
+
+        Assert.Equal((2L, -4d, -3d, -1d), collector.GetCustomMetric("m"));
+    }
+
+    [Fact]
+    public void Custom_metric_min_and_max_are_exact_under_concurrent_recording()
+    {
+        var collector = new PerformanceMetricsCollector();
+        const int count = 20_000;
+
+        Parallel.For(1, count + 1, new ParallelOptions { MaxDegreeOfParallelism = 8 }, i => collector.RecordCustomMetric("m", i));
+
+        Assert.Equal((count, count * (count + 1) / 2d, 1d, count), collector.GetCustomMetric("m"));
+    }
+
+    [Fact]
     public void Empty_summary_has_no_slowest_or_most_effective_entries()
     {
         var summary = new PerformanceMetricsCollector().GetMetricsSummary();

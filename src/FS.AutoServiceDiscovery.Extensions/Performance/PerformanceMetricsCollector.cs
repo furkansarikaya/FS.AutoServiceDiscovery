@@ -137,17 +137,30 @@ public class PerformanceMetricsCollector : IPerformanceMetricsCollector
         });
         
         Interlocked.Increment(ref metric.RecordCount);
-        
-        // For simplicity, we'll track sum and let the summary calculate averages
-        // In a production system, you might want more sophisticated aggregation
-        var longValue = (long)(value * 1000); // Store as integer to avoid floating point concurrency issues
-        Interlocked.Add(ref metric.TotalValue, longValue);
-        
-        // Update min/max values (these operations are not perfectly thread-safe but close enough for metrics)
-        if (value < metric.MinValue || metric.MinValue == 0)
-            metric.MinValue = value;
-        if (value > metric.MaxValue)
-            metric.MaxValue = value;
+        Update(ref metric.TotalValue, value, static (total, v) => total + v);
+        Update(ref metric.MinValue, value, Math.Min);
+        Update(ref metric.MaxValue, value, Math.Max);
+    }
+
+    /// <summary>Count, total, min and max of a custom metric, or null if it was never recorded.</summary>
+    internal (long Count, double Total, double Min, double Max)? GetCustomMetric(string metricName) =>
+        _customMetrics.TryGetValue(metricName, out var metric)
+            ? (Interlocked.Read(ref metric.RecordCount), Volatile.Read(ref metric.TotalValue),
+                Volatile.Read(ref metric.MinValue), Volatile.Read(ref metric.MaxValue))
+            : null;
+
+    /// <summary>Lock-free read-modify-write of a double.</summary>
+    private static void Update(ref double location, double value, Func<double, double, double> combine)
+    {
+        var current = Volatile.Read(ref location);
+        while (true)
+        {
+            var updated = combine(current, value);
+            var observed = Interlocked.CompareExchange(ref location, updated, current);
+            if (observed.Equals(current))
+                return;
+            current = observed;
+        }
     }
 
     /// <summary>
@@ -256,9 +269,9 @@ public class PerformanceMetricsCollector : IPerformanceMetricsCollector
     {
         public string Name = string.Empty;
         public long RecordCount = 0;
-        public long TotalValue = 0; // Stored as long for thread safety
-        public double MinValue = 0;
-        public double MaxValue = 0;
+        public double TotalValue;
+        public double MinValue = double.PositiveInfinity;
+        public double MaxValue = double.NegativeInfinity;
         public Dictionary<string, string> Tags = new();
     }
 }
