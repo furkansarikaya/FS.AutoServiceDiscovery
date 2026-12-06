@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using FS.AutoServiceDiscovery.Extensions.Configuration;
 using FS.AutoServiceDiscovery.Extensions.Discovery;
 using Microsoft.Extensions.DependencyInjection;
@@ -53,22 +54,25 @@ public static class PluginServiceCollectionExtensions
     /// Thrown when plugin validation fails with critical errors that prevent safe registration.
     /// The exception will include details about which plugins failed and why.
     /// </exception>
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public static IServiceCollection AddAutoServicesWithPlugins(
         this IServiceCollection services,
         IEnumerable<IServiceDiscoveryPlugin> plugins,
         Action<AutoServiceOptions>? configureOptions = null,
         params Assembly[] assemblies)
     {
+        ArgumentNullException.ThrowIfNull(assemblies);
+        return AddAutoServicesWithPluginsCore(services, plugins, configureOptions,
+            assemblies.Length == 0 ? [Assembly.GetCallingAssembly()] : assemblies);
+    }
+
+    private static IServiceCollection AddAutoServicesWithPluginsCore(IServiceCollection services,
+        IEnumerable<IServiceDiscoveryPlugin> plugins, Action<AutoServiceOptions>? configureOptions, Assembly[] assemblies)
+    {
         ArgumentNullException.ThrowIfNull(plugins);
 
         var options = new AutoServiceOptions();
         configureOptions?.Invoke(options);
-
-        // Default to calling assembly if none specified
-        if (assemblies.Length == 0)
-        {
-            assemblies = [Assembly.GetCallingAssembly()];
-        }
 
         return DiscoveryEngine.Register(services, new DiscoveryRequest
         {
@@ -91,13 +95,17 @@ public static class PluginServiceCollectionExtensions
     /// <param name="configureOptions">Optional configuration for the discovery process.</param>
     /// <param name="assemblies">The assemblies to scan for services.</param>
     /// <returns>The service collection for method chaining.</returns>
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public static IServiceCollection AddAutoServicesWithPlugin(
         this IServiceCollection services,
         IServiceDiscoveryPlugin plugin,
         Action<AutoServiceOptions>? configureOptions = null,
         params Assembly[] assemblies)
     {
-        return services.AddAutoServicesWithPlugins(new[] { plugin }, configureOptions, assemblies);
+        ArgumentNullException.ThrowIfNull(plugin);
+        ArgumentNullException.ThrowIfNull(assemblies);
+        return AddAutoServicesWithPluginsCore(services, [plugin], configureOptions,
+            assemblies.Length == 0 ? [Assembly.GetCallingAssembly()] : assemblies);
     }
 
     /// <summary>
@@ -117,12 +125,19 @@ public static class PluginServiceCollectionExtensions
     /// <param name="configureOptions">Optional configuration for the discovery process.</param>
     /// <param name="assemblies">The assemblies to scan for services.</param>
     /// <returns>The service collection for method chaining.</returns>
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public static IServiceCollection AddAutoServicesWithPlugin<TPlugin>(
         this IServiceCollection services,
         Action<AutoServiceOptions>? configureOptions = null,
         params Assembly[] assemblies)
         where TPlugin : class, IServiceDiscoveryPlugin
     {
+        ArgumentNullException.ThrowIfNull(assemblies);
+        if (assemblies.Length == 0)
+        {
+            assemblies = [Assembly.GetCallingAssembly()];
+        }
+
         // Register the plugin type if not already registered
         if (services.All(s => s.ServiceType != typeof(TPlugin)))
         {
@@ -133,6 +148,6 @@ public static class PluginServiceCollectionExtensions
         var tempServiceProvider = services.BuildServiceProvider();
         var plugin = tempServiceProvider.GetRequiredService<TPlugin>();
 
-        return services.AddAutoServicesWithPlugin(plugin, configureOptions, assemblies);
+        return AddAutoServicesWithPluginsCore(services, [plugin], configureOptions, assemblies);
     }
 }

@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using FS.AutoServiceDiscovery.Extensions.Architecture;
 using FS.AutoServiceDiscovery.Extensions.Architecture.Conventions;
 using FS.AutoServiceDiscovery.Extensions.Configuration;
@@ -81,11 +82,12 @@ public static class FluentServiceCollectionExtensions
     /// </code>
     /// </example>
     [RequiresUnreferencedCode("Auto service discovery uses reflection to scan assemblies and types.")]
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public static FluentAutoServiceConfigurationBuilder ConfigureAutoServices(this IServiceCollection services)
     {
         if (services == null) throw new ArgumentNullException(nameof(services));
 
-        return new FluentAutoServiceConfigurationBuilder(services);
+        return new FluentAutoServiceConfigurationBuilder(services, Assembly.GetCallingAssembly());
     }
 
     /// <summary>
@@ -132,13 +134,14 @@ public static class FluentServiceCollectionExtensions
     /// </code>
     /// </example>
     [RequiresUnreferencedCode("Auto service discovery uses reflection to scan assemblies and types.")]
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public static FluentAutoServiceConfigurationBuilder ConfigureAutoServicesFromCurrentAssembly(this IServiceCollection services)
     {
         if (services == null) throw new ArgumentNullException(nameof(services));
 
         var callingAssembly = Assembly.GetCallingAssembly();
-        
-        return new FluentAutoServiceConfigurationBuilder(services)
+
+        return new FluentAutoServiceConfigurationBuilder(services, callingAssembly)
             .FromAssemblies(callingAssembly);
     }
 
@@ -193,12 +196,13 @@ public static class FluentServiceCollectionExtensions
     /// </code>
     /// </example>
     [RequiresUnreferencedCode("Auto service discovery uses reflection to scan assemblies and types.")]
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public static FluentAutoServiceConfigurationBuilder ConfigureAutoServicesFromAssemblies(this IServiceCollection services, params Assembly[] assemblies)
     {
         if (services == null) throw new ArgumentNullException(nameof(services));
         if (assemblies == null) throw new ArgumentNullException(nameof(assemblies));
 
-        return new FluentAutoServiceConfigurationBuilder(services)
+        return new FluentAutoServiceConfigurationBuilder(services, Assembly.GetCallingAssembly())
             .FromAssemblies(assemblies);
     }
 }
@@ -227,6 +231,7 @@ public class FluentAutoServiceConfigurationBuilder
 {
     private readonly IServiceCollection _services;
     private readonly IFluentAutoServiceConfiguration _configuration;
+    private readonly Assembly _callingAssembly;
     private bool _enableScopeValidation;
     private bool _throwOnScopeViolation;
     private bool _useTryAddByDefault;
@@ -243,9 +248,13 @@ public class FluentAutoServiceConfigurationBuilder
     /// The service collection that will be the target for service registrations when the
     /// configuration is applied.
     /// </param>
-    internal FluentAutoServiceConfigurationBuilder(IServiceCollection services)
+    /// <param name="callingAssembly">
+    /// The assembly that called the public entry point; scanned when no assemblies are configured.
+    /// </param>
+    internal FluentAutoServiceConfigurationBuilder(IServiceCollection services, Assembly callingAssembly)
     {
         _services = services ?? throw new ArgumentNullException(nameof(services));
+        _callingAssembly = callingAssembly;
         _configuration = new FluentAutoServiceConfiguration();
 
         // Initialize the configuration context with the service collection
@@ -638,17 +647,15 @@ public class FluentAutoServiceConfigurationBuilder
     [RequiresUnreferencedCode("Auto service discovery uses reflection to scan assemblies and types.")]
     public IServiceCollection Apply()
     {
-        // Build the options from the fluent configuration
-        var options = _configuration.BuildOptions();
-        
-        // Get the assemblies to scan
-        var assemblies = _configuration.Assemblies.ToArray();
-        
-        // If no assemblies were specified, default to the calling assembly
-        if (assemblies.Length == 0)
+        // No assemblies configured: scan the assembly that called ConfigureAutoServices(). Added before
+        // BuildOptions so the "no assemblies" validation rule sees it.
+        if (_configuration.Assemblies.Count == 0)
         {
-            assemblies = [Assembly.GetCallingAssembly()];
+            _configuration.FromAssemblies(_callingAssembly);
         }
+
+        var options = _configuration.BuildOptions();
+        var assemblies = _configuration.Assemblies.ToArray();
 
         // Apply fluent-level settings to options
         options.EnableScopeValidation = _enableScopeValidation;

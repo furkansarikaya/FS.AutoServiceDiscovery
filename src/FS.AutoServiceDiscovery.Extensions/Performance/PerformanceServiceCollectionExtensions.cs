@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using FS.AutoServiceDiscovery.Extensions.Caching;
 using FS.AutoServiceDiscovery.Extensions.Configuration;
 using FS.AutoServiceDiscovery.Extensions.Discovery;
@@ -22,21 +23,18 @@ public static class PerformanceServiceCollectionExtensions
     /// <param name="assemblies">The assemblies to scan. If none are given, the calling assembly is scanned.</param>
     /// <returns>The service collection for method chaining.</returns>
     [RequiresUnreferencedCode("Auto service discovery uses reflection to scan assemblies and types.")]
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public static IServiceCollection AddAutoServicesWithPerformanceOptimizations(
         this IServiceCollection services,
         Action<AutoServiceOptions>? configureOptions = null,
         params Assembly[] assemblies)
     {
-        var options = new AutoServiceOptions();
-        configureOptions?.Invoke(options);
-        options.EnablePerformanceOptimizations = true;
-
-        if (assemblies.Length == 0)
+        ArgumentNullException.ThrowIfNull(assemblies);
+        return ServiceCollectionExtensions.AddAutoServicesCore(services, options =>
         {
-            assemblies = [Assembly.GetCallingAssembly()];
-        }
-
-        return DiscoveryEngine.Register(services, new DiscoveryRequest { Options = options, Assemblies = assemblies });
+            configureOptions?.Invoke(options);
+            options.EnablePerformanceOptimizations = true;
+        }, assemblies.Length == 0 ? [Assembly.GetCallingAssembly()] : assemblies);
     }
 
     /// <summary>
@@ -49,6 +47,7 @@ public static class PerformanceServiceCollectionExtensions
     /// <param name="assemblies">The assemblies to scan. If none are given, the calling assembly is scanned.</param>
     /// <returns>The service collection for method chaining.</returns>
     [RequiresUnreferencedCode("Auto service discovery uses reflection to scan assemblies and types.")]
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public static IServiceCollection AddAutoServicesWithCustomOptimizations(
         this IServiceCollection services,
         IAssemblyScanCache cache,
@@ -56,18 +55,13 @@ public static class PerformanceServiceCollectionExtensions
         params Assembly[] assemblies)
     {
         ArgumentNullException.ThrowIfNull(cache);
-
-        var options = new AutoServiceOptions();
-        configureOptions?.Invoke(options);
-        options.EnablePerformanceOptimizations = true;
-        options.CustomCache = cache;
-
-        if (assemblies.Length == 0)
+        ArgumentNullException.ThrowIfNull(assemblies);
+        return ServiceCollectionExtensions.AddAutoServicesCore(services, options =>
         {
-            assemblies = [Assembly.GetCallingAssembly()];
-        }
-
-        return DiscoveryEngine.Register(services, new DiscoveryRequest { Options = options, Assemblies = assemblies });
+            configureOptions?.Invoke(options);
+            options.EnablePerformanceOptimizations = true;
+            options.CustomCache = cache;
+        }, assemblies.Length == 0 ? [Assembly.GetCallingAssembly()] : assemblies);
     }
 
     /// <summary>
