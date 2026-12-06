@@ -133,10 +133,8 @@ public sealed class ConditionalContextTests
         var attribute = new ConditionalServiceAttribute("Cache:Provider", "Redis");
         var context = new ConditionalContext(TestConfiguration.From(("Cache:Provider", configured)), "Production");
 
-        Assert.False(attribute.IsExpressionBased);
         Assert.Equal("Cache:Provider", attribute.ConfigurationKey);
         Assert.Equal("Redis", attribute.ExpectedValue);
-        Assert.Null(attribute.ConditionExpression);
         Assert.Equal(expected, attribute.EvaluateCondition(context));
     }
 
@@ -150,25 +148,10 @@ public sealed class ConditionalContextTests
     }
 
     [Fact]
-    public void Expression_condition_is_evaluated_against_the_context()
-    {
-        var attribute = new ConditionalServiceAttribute(ctx => ctx.Environment.IsDevelopment() && ctx.FeatureEnabled("Beta"));
-        var configuration = TestConfiguration.From(("FeatureFlags:Beta", "true"));
-
-        Assert.True(attribute.IsExpressionBased);
-        Assert.NotNull(attribute.ConditionExpression);
-        Assert.Null(attribute.ConfigurationKey);
-        Assert.True(attribute.EvaluateCondition(new ConditionalContext(configuration, "Development")));
-        Assert.False(attribute.EvaluateCondition(new ConditionalContext(configuration, "Production")));
-    }
-
-    [Fact]
     public void Constructor_and_evaluation_reject_null()
     {
         Assert.Throws<ArgumentNullException>(() => new ConditionalServiceAttribute(null!, "v"));
         Assert.Throws<ArgumentNullException>(() => new ConditionalServiceAttribute("k", null!));
-        Assert.Throws<ArgumentNullException>(() =>
-            new ConditionalServiceAttribute((System.Linq.Expressions.Expression<Func<IConditionalContext, bool>>)null!));
         Assert.Throws<ArgumentNullException>(() => new ConditionalServiceAttribute("k", "v").EvaluateCondition(null!));
     }
 

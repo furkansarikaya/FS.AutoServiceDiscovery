@@ -367,7 +367,10 @@ internal static class DiscoveryEngine
             var environmentName = Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT")
                                   ?? Environment.GetEnvironmentVariable("DOTNET_ENVIRONMENT")
                                   ?? (options.IsTestEnvironment ? "Testing" : "Production");
-            return new ConditionalContext(options.Configuration, environmentName);
+            var context = new ConditionalContext(options.Configuration, environmentName);
+            foreach (var (name, condition) in options.CustomConditions)
+                context.RegisterCustomCondition(name, () => condition(context));
+            return context;
         }
     }
 }

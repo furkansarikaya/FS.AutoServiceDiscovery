@@ -60,6 +60,13 @@ public class AutoServiceOptions
     /// Required for services that use <see cref="Attributes.ConditionalServiceAttribute"/>.
     /// </summary>
     public IConfiguration? Configuration { get; set; }
+
+    /// <summary>
+    /// Gets or sets named conditions that <see cref="Attributes.IServiceCondition"/> implementations can query with
+    /// <see cref="Attributes.IConditionalContext.EvaluateCustomCondition"/>. Each receives the same context.
+    /// Names are case-sensitive.
+    /// </summary>
+    public Dictionary<string, Func<Attributes.IConditionalContext, bool>> CustomConditions { get; set; } = new(StringComparer.Ordinal);
     
     /// <summary>
     /// Gets or sets whether assembly scans go through the assembly scan cache: <see cref="CustomCache"/> when set,

@@ -1,160 +1,118 @@
-using System.Linq.Expressions;
+using System.Diagnostics.CodeAnalysis;
+using System.Reflection;
 using Microsoft.Extensions.Configuration;
 
 namespace FS.AutoServiceDiscovery.Extensions.Attributes;
 
 /// <summary>
-/// Enhanced conditional service attribute that supports both string-based and expression-based conditions.
-/// 
-/// This attribute enables sophisticated conditional service registration using either simple key-value
-/// configuration checks or complex expression-based logic that provides compile-time safety and
-/// IntelliSense support.
-/// 
-/// The expression-based approach transforms service registration from simple configuration lookups
-/// into a powerful domain-specific language that can express complex business rules and environmental
-/// conditions in a type-safe, readable manner.
+/// Registers the class only when a condition holds: a configuration value equals an expected value, or an
+/// <see cref="IServiceCondition"/> type returns true.
 /// </summary>
 /// <remarks>
-/// Multiple <see cref="ConditionalServiceAttribute"/> instances can be applied to the same class.
-/// When multiple conditions are present, ALL conditions must be satisfied (AND logic) for the
-/// service to be registered.
+/// Multiple <see cref="ConditionalServiceAttribute"/> instances can be applied to the same class; ALL must be
+/// satisfied (AND logic). Conditions apply to <see cref="ServiceRegistrationAttribute"/>,
+/// <see cref="OpenGenericRegistrationAttribute"/> and <see cref="DecoratorServiceAttribute"/> classes. A condition that
+/// throws is logged as a warning and the class is not registered.
 /// </remarks>
+/// <example>
+/// <code>
+/// [ServiceRegistration(ServiceLifetime.Singleton)]
+/// [ConditionalService("Cache:Provider", "Redis")]
+/// public class RedisCacheService : ICacheService { }
+///
+/// [ServiceRegistration(ServiceLifetime.Scoped)]
+/// [ConditionalService(typeof(ProductionWithNewAuth))]
+/// public class NewAuthService : IAuthService { }
+/// </code>
+/// </example>
 /// <seealso cref="IConditionalContext"/>
-/// <seealso cref="ServiceRegistrationAttribute"/>
+/// <seealso cref="IServiceCondition"/>
 [AttributeUsage(AttributeTargets.Class, AllowMultiple = true, Inherited = false)]
 public class ConditionalServiceAttribute : Attribute
 {
-    /// <summary>
-    /// Gets the configuration key to check for simple key-value conditions.
-    /// This property is used for backward compatibility with the existing string-based system.
-    /// </summary>
-    public string? ConfigurationKey { get; }
-    
-    /// <summary>
-    /// Gets the expected value for simple key-value conditions.
-    /// This property is used for backward compatibility with the existing string-based system.
-    /// </summary>
-    public string? ExpectedValue { get; }
-    
-    /// <summary>
-    /// Gets the compiled expression that defines the conditional logic.
-    /// This expression provides access to a rich context object with environment information,
-    /// configuration values, and helper methods for complex conditional logic.
-    /// </summary>
-    public Func<IConditionalContext, bool>? ConditionExpression { get; }
-    
-    /// <summary>
-    /// Gets whether this condition uses the new expression-based evaluation system.
-    /// This flag helps the discovery system determine which evaluation method to use.
-    /// </summary>
-    public bool IsExpressionBased { get; }
+    private IServiceCondition? _condition;
 
     /// <summary>
-    /// Creates a simple string-based conditional service attribute for backward compatibility.
-    /// This constructor maintains compatibility with existing code while providing a migration
-    /// path to the more powerful expression-based system.
+    /// Registers the class when the configuration value at <paramref name="configurationKey"/> equals
+    /// <paramref name="expectedValue"/> (case-insensitive).
     /// </summary>
-    /// <param name="configurationKey">The configuration key to check</param>
-    /// <param name="expectedValue">The expected value for the configuration key</param>
-    /// <example>
-    /// <code>
-    /// [ConditionalService("FeatureFlags:EnableEmailService", "true")]
-    /// public class EmailService : IEmailService { }
-    /// </code>
-    /// </example>
+    /// <param name="configurationKey">The configuration key to read, e.g. <c>"Cache:Provider"</c>.</param>
+    /// <param name="expectedValue">The value that enables the registration.</param>
     public ConditionalServiceAttribute(string configurationKey, string expectedValue)
     {
         ConfigurationKey = configurationKey ?? throw new ArgumentNullException(nameof(configurationKey));
         ExpectedValue = expectedValue ?? throw new ArgumentNullException(nameof(expectedValue));
-        IsExpressionBased = false;
-    }
-    
-    /// <summary>
-    /// Creates an expression-based conditional service attribute using a lambda expression.
-    /// 
-    /// This constructor enables the powerful new DSL functionality that allows complex
-    /// conditional logic to be expressed in a type-safe, IntelliSense-enabled manner.
-    /// The expression receives a context object that provides access to environment
-    /// information, configuration values, and utility methods.
-    /// 
-    /// The lambda expression approach provides several key benefits:
-    /// - Compile-time type safety ensures conditions are valid
-    /// - IntelliSense support makes writing conditions easier and less error-prone
-    /// - Complex logic can be expressed naturally using C# operators
-    /// - The context object provides a rich API for common conditional patterns
-    /// </summary>
-    /// <param name="conditionExpression">
-    /// A lambda expression that takes an IConditionalContext and returns a boolean indicating
-    /// whether the service should be registered. The context provides access to environment
-    /// variables, configuration values, feature flags, and other runtime information.
-    /// </param>
-    /// <example>
-    /// Simple environment check:
-    /// <code>
-    /// [ConditionalService(ctx => ctx.Environment.IsProduction())]
-    /// public class ProductionEmailService : IEmailService { }
-    /// </code>
-    /// 
-    /// Complex conditional logic:
-    /// <code>
-    /// [ConditionalService(ctx => 
-    ///     ctx.Environment.IsProduction() &amp;&amp; 
-    ///     ctx.FeatureEnabled("NewAuth") &amp;&amp; 
-    ///     !ctx.Configuration.GetValue&lt;bool&gt;("MaintenanceMode"))]
-    /// public class AdvancedAuthService : IAuthService { }
-    /// </code>
-    /// 
-    /// Multiple conditions with different priorities:
-    /// <code>
-    /// [ConditionalService(ctx => ctx.Environment.IsDevelopment())]
-    /// [ConditionalService(ctx => ctx.FeatureEnabled("BetaFeatures"))]
-    /// public class BetaService : IBetaService { }
-    /// </code>
-    /// </example>
-    public ConditionalServiceAttribute(Expression<Func<IConditionalContext, bool>> conditionExpression)
-    {
-        if (conditionExpression == null)
-            throw new ArgumentNullException(nameof(conditionExpression));
-            
-        // Compile the expression for efficient runtime evaluation
-        // The compilation happens once during attribute construction, providing
-        // optimal performance during service discovery
-        ConditionExpression = conditionExpression.Compile();
-        IsExpressionBased = true;
     }
 
     /// <summary>
-    /// Evaluates this conditional attribute against the provided context to determine
-    /// if the associated service should be registered.
-    /// 
-    /// This method abstracts the difference between string-based and expression-based
-    /// conditions, providing a unified evaluation interface for the discovery system.
+    /// Registers the class when <see cref="IServiceCondition.Evaluate"/> of <paramref name="conditionType"/> returns
+    /// true. The type must be a non-abstract class implementing <see cref="IServiceCondition"/> with a public
+    /// parameterless constructor; this is checked on first evaluation.
     /// </summary>
-    /// <param name="context">
-    /// The conditional context containing environment information, configuration,
-    /// and other data needed for condition evaluation.
-    /// </param>
-    /// <returns>
-    /// True if the condition is satisfied and the service should be registered,
-    /// false otherwise.
-    /// </returns>
+    /// <param name="conditionType">The <see cref="IServiceCondition"/> implementation.</param>
+    public ConditionalServiceAttribute(
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] Type conditionType)
+    {
+        ConditionType = conditionType ?? throw new ArgumentNullException(nameof(conditionType));
+    }
+
+    /// <summary>
+    /// Gets the configuration key of a key-value condition, or null for a condition type.
+    /// </summary>
+    public string? ConfigurationKey { get; }
+
+    /// <summary>
+    /// Gets the expected configuration value of a key-value condition, or null for a condition type.
+    /// </summary>
+    public string? ExpectedValue { get; }
+
+    /// <summary>
+    /// Gets the <see cref="IServiceCondition"/> implementation, or null for a key-value condition.
+    /// </summary>
+    [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)]
+    public Type? ConditionType { get; }
+
+    /// <summary>
+    /// Evaluates the condition against <paramref name="context"/>.
+    /// </summary>
+    /// <param name="context">Configuration, environment, feature flags and custom conditions.</param>
+    /// <returns>True if the class should be registered.</returns>
+    /// <exception cref="InvalidOperationException">
+    /// <see cref="ConditionType"/> is not a usable <see cref="IServiceCondition"/> or its constructor threw.
+    /// </exception>
     public bool EvaluateCondition(IConditionalContext context)
     {
-        if (context == null)
-            throw new ArgumentNullException(nameof(context));
+        ArgumentNullException.ThrowIfNull(context);
 
-        if (IsExpressionBased)
+        if (ConditionType is null)
         {
-            // Use the compiled expression for evaluation
-            // This provides maximum flexibility and performance for complex conditions
-            return ConditionExpression?.Invoke(context) ?? false;
-        }
-        else
-        {
-            // Fall back to simple string-based evaluation for backward compatibility
-            // This ensures existing code continues to work without modification
-            var configValue = context.Configuration?.GetValue<string>(ConfigurationKey ?? string.Empty);
+            var configValue = context.Configuration?.GetValue<string>(ConfigurationKey!);
             return string.Equals(configValue, ExpectedValue, StringComparison.OrdinalIgnoreCase);
+        }
+
+        // Created once per attribute instance; discovery caches attribute instances per type.
+        return LazyInitializer.EnsureInitialized(ref _condition, CreateCondition).Evaluate(context);
+    }
+
+    private IServiceCondition CreateCondition()
+    {
+        var type = ConditionType!;
+        if (!typeof(IServiceCondition).IsAssignableFrom(type) || !type.IsClass || type.IsAbstract)
+            throw new InvalidOperationException(
+                $"Condition type '{type.FullName}' must be a non-abstract class implementing {nameof(IServiceCondition)}.");
+
+        if (type.GetConstructor(Type.EmptyTypes) is null)
+            throw new InvalidOperationException(
+                $"Condition type '{type.FullName}' must have a public parameterless constructor.");
+
+        try
+        {
+            return (IServiceCondition)Activator.CreateInstance(type)!;
+        }
+        catch (TargetInvocationException ex)
+        {
+            throw new InvalidOperationException(
+                $"The constructor of condition type '{type.FullName}' threw: {ex.InnerException!.Message}", ex.InnerException);
         }
     }
 }
