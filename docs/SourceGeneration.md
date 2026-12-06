@@ -209,6 +209,8 @@ dotnet_diagnostic.ASD006.severity = none
 
 ```xml
 <NoWarn>$(NoWarn);ASD004</NoWarn>
+<!-- or keep the warning but don't fail TreatWarningsAsErrors builds on it -->
+<WarningsNotAsErrors>$(WarningsNotAsErrors);ASD006</WarningsNotAsErrors>
 ```
 
 ```csharp

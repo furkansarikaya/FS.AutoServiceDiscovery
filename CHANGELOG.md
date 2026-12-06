@@ -10,6 +10,7 @@ Targets `net11.0` only. Projects on .NET 10 keep using FS.AutoServiceDiscovery.E
 
 ### Breaking changes
 
+- The package now ships analyzer rules ASD001–ASD006 (warnings). Each one marks an attribute that discovery already skipped at run time, so nothing that used to work is affected, but projects with `TreatWarningsAsErrors` now fail to build on such attributes. Fix the attribute, or lower the rule in `.editorconfig` (`dotnet_diagnostic.ASD006.severity = suggestion`), `<NoWarn>` or `<WarningsNotAsErrors>` ([Source generation](docs/SourceGeneration.md#severity-and-suppression)).
 - Targets `net11.0` only. The package no longer depends on `Microsoft.Extensions.DependencyInjection` or the abstractions packages (they are part of the .NET 11 shared framework); the only package dependency is `Microsoft.Extensions.Configuration.Binder`.
 - One discovery pipeline: `AddAutoServices`, `AddAutoServicesWithPerformanceOptimizations`, `AddAutoServicesWithCustomOptimizations`, `AddAutoServicesWithPlugin(s)`, `ConfigureAutoServices().Apply()` and `IOptimizedDiscoveryService` run the same engine. `EnablePerformanceOptimizations` now only means "use the assembly scan cache" and never changes what is registered.
 - A Singleton or Scoped class with several `ServiceTypes` is registered once and every service type forwards to it, so all resolve the same instance (per scope for Scoped); the forwarding descriptors have no `ImplementationType`. Transient classes keep one registration per service type.

@@ -245,6 +245,10 @@ assembly, and the analyzer reports mistakes at build time:
 | ASD005 | unusable `[ConditionalService(typeof(X))]` condition type |
 | ASD006 | discovery attribute on an abstract or static class |
 
+The rules are warnings and only fire where discovery would skip the class at run time anyway. With
+`TreatWarningsAsErrors` they stop the build: fix the attribute, or lower a rule in `.editorconfig`
+(`dotnet_diagnostic.ASD006.severity = suggestion`), `<NoWarn>` or `<WarningsNotAsErrors>ASD006</WarningsNotAsErrors>`.
+
 Opt out of the manifest with `<AutoServiceDiscoveryGenerateManifest>false</AutoServiceDiscoveryGenerateManifest>`.
 The library is **not** trim or AOT safe either way. [Source generation](https://github.com/furkansarikaya/FS.AutoServiceDiscovery/blob/main/docs/SourceGeneration.md).
 
