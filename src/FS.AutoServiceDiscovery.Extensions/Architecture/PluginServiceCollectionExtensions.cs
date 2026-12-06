@@ -1,8 +1,7 @@
 using System.Reflection;
 using FS.AutoServiceDiscovery.Extensions.Configuration;
+using FS.AutoServiceDiscovery.Extensions.Discovery;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
 
 namespace FS.AutoServiceDiscovery.Extensions.Architecture;
 
@@ -60,6 +59,8 @@ public static class PluginServiceCollectionExtensions
         Action<AutoServiceOptions>? configureOptions = null,
         params Assembly[] assemblies)
     {
+        ArgumentNullException.ThrowIfNull(plugins);
+
         var options = new AutoServiceOptions();
         configureOptions?.Invoke(options);
 
@@ -69,90 +70,12 @@ public static class PluginServiceCollectionExtensions
             assemblies = [Assembly.GetCallingAssembly()];
         }
 
-        var logger = ResolveLogger(services);
-        var orderedPlugins = plugins.OrderBy(p => p.Priority).ToList();
-        var allDiscoveredServices = new List<ServiceRegistrationInfo>();
-        var validationResults = new List<(IServiceDiscoveryPlugin Plugin, PluginValidationResult Result)>();
-
-        if (options.EnableLogging)
+        return DiscoveryEngine.Register(services, new DiscoveryRequest
         {
-            logger.LogInformation("Starting plugin-based service discovery with {PluginCount} plugins across {AssemblyCount} assemblies...",
-                orderedPlugins.Count, assemblies.Length);
-        }
-
-        // Execute each plugin in priority order
-        foreach (var plugin in orderedPlugins)
-        {
-            if (options.EnableLogging)
-            {
-                logger.LogInformation("Executing plugin: {PluginName} (Priority: {Priority})", plugin.Name, plugin.Priority);
-            }
-
-            var pluginServices = new List<ServiceRegistrationInfo>();
-
-            try
-            {
-                // Process each assembly through the plugin
-                foreach (var assembly in assemblies.Where(plugin.CanProcessAssembly))
-                {
-                    var discoveredInAssembly = plugin.DiscoverServices(assembly, options);
-                    pluginServices.AddRange(discoveredInAssembly);
-
-                    if (options.EnableLogging)
-                    {
-                        var count = discoveredInAssembly.Count();
-                        if (count > 0)
-                        {
-                            logger.LogInformation("  Plugin {PluginName} discovered {Count} services in {AssemblyName}",
-                                plugin.Name, count, assembly.GetName().Name);
-                        }
-                    }
-                }
-
-                // Validate the plugin's discoveries
-                var validationResult = plugin.ValidateDiscoveredServices(pluginServices, allDiscoveredServices, options);
-                validationResults.Add((plugin, validationResult));
-
-                // If validation failed, stop processing
-                if (!validationResult.IsValid)
-                {
-                    var errorMessage = $"Plugin '{plugin.Name}' validation failed: {string.Join("; ", validationResult.Errors)}";
-                    throw new InvalidOperationException(errorMessage);
-                }
-
-                // Add valid services to the collection
-                allDiscoveredServices.AddRange(pluginServices);
-
-                // Log validation results
-                if (options.EnableLogging && validationResult.HasMessages)
-                {
-                    LogValidationResults(logger, plugin.Name, validationResult);
-                }
-            }
-            catch (Exception ex) when (ex is not InvalidOperationException)
-            {
-                // Handle plugin exceptions gracefully
-                var errorMessage = $"Plugin '{plugin.Name}' encountered an error during discovery: {ex.Message}";
-                if (options.EnableLogging)
-                {
-                    logger.LogError(ex, "Plugin {PluginName} encountered an error during discovery", plugin.Name);
-                }
-
-                // Depending on configuration, either throw or continue with other plugins
-                throw new InvalidOperationException(errorMessage, ex);
-            }
-        }
-
-        // Register all discovered services
-        RegisterDiscoveredServices(services, allDiscoveredServices, options, logger);
-
-        // Provide summary information
-        if (!options.EnableLogging)
-            return services;
-        logger.LogInformation("Plugin discovery completed. Total services registered: {Count}", allDiscoveredServices.Count);
-        LogDiscoverySummary(logger, validationResults);
-
-        return services;
+            Options = options,
+            Assemblies = assemblies,
+            Plugins = plugins.ToList()
+        });
     }
 
     /// <summary>
@@ -211,106 +134,5 @@ public static class PluginServiceCollectionExtensions
         var plugin = tempServiceProvider.GetRequiredService<TPlugin>();
 
         return services.AddAutoServicesWithPlugin(plugin, configureOptions, assemblies);
-    }
-
-    /// <summary>
-    /// Logs validation results in a structured, readable format that helps developers
-    /// understand what happened during the validation process and what actions might be needed.
-    /// </summary>
-    /// <param name="logger">The logger instance for structured logging.</param>
-    /// <param name="pluginName">The name of the plugin that was validated.</param>
-    /// <param name="result">The validation result containing messages to log.</param>
-    private static void LogValidationResults(ILogger logger, string pluginName, PluginValidationResult result)
-    {
-        if (result.Errors.Count != 0)
-        {
-            foreach (var error in result.Errors)
-            {
-                logger.LogError("Plugin {PluginName} validation error: {Error}", pluginName, error);
-            }
-        }
-
-        if (result.Warnings.Count != 0)
-        {
-            foreach (var warning in result.Warnings)
-            {
-                logger.LogWarning("Plugin {PluginName} validation warning: {Warning}", pluginName, warning);
-            }
-        }
-
-        if (result.Information.Count == 0) return;
-        foreach (var info in result.Information)
-        {
-            logger.LogInformation("Plugin {PluginName}: {Info}", pluginName, info);
-        }
-    }
-
-    /// <summary>
-    /// Provides a summary of the entire discovery process, highlighting key metrics
-    /// and any important issues that were found across all plugins.
-    /// </summary>
-    /// <param name="logger">The logger instance for structured logging.</param>
-    /// <param name="validationResults">The validation results from all plugins.</param>
-    private static void LogDiscoverySummary(ILogger logger, List<(IServiceDiscoveryPlugin Plugin, PluginValidationResult Result)> validationResults)
-    {
-        var totalErrors = validationResults.Sum(r => r.Result.Errors.Count);
-        var totalWarnings = validationResults.Sum(r => r.Result.Warnings.Count);
-        var pluginsWithIssues = validationResults.Count(r => r.Result.TotalIssueCount > 0);
-
-        logger.LogInformation("Discovery Summary: {PluginCount} plugins processed, {IssueCount} with issues, {ErrorCount} errors, {WarningCount} warnings",
-            validationResults.Count, pluginsWithIssues, totalErrors, totalWarnings);
-
-        if (totalErrors > 0)
-        {
-            logger.LogError("Plugin discovery completed with {ErrorCount} critical errors - review error messages above", totalErrors);
-        }
-        else if (totalWarnings > 0)
-        {
-            logger.LogWarning("Plugin discovery completed successfully with {WarningCount} warnings", totalWarnings);
-        }
-        else
-        {
-            logger.LogInformation("All plugins validated successfully with no issues");
-        }
-    }
-
-    /// <summary>
-    /// Registers the discovered services with the dependency injection container,
-    /// applying proper ordering and lifetime management.
-    /// </summary>
-    /// <param name="services">The service collection to register services with.</param>
-    /// <param name="discoveredServices">The services discovered by all plugins.</param>
-    /// <param name="options">The configuration options for registration behavior.</param>
-    /// <param name="logger">The logger instance for structured logging.</param>
-    private static void RegisterDiscoveredServices(
-        IServiceCollection services,
-        IEnumerable<ServiceRegistrationInfo> discoveredServices,
-        AutoServiceOptions options,
-        ILogger logger)
-    {
-        // Order services by priority and register them
-        var orderedServices = discoveredServices.OrderBy(s => s.Order).ToList();
-
-        foreach (var serviceInfo in orderedServices)
-        {
-            services.Add(new ServiceDescriptor(
-                serviceInfo.ServiceType,
-                serviceInfo.ImplementationType,
-                serviceInfo.Lifetime));
-
-            if (options.EnableLogging)
-            {
-                logger.LogDebug("Registered: {ServiceType} -> {ImplementationType} ({Lifetime})",
-                    serviceInfo.ServiceType.Name, serviceInfo.ImplementationType.Name, serviceInfo.Lifetime);
-            }
-        }
-    }
-
-    private static ILogger ResolveLogger(IServiceCollection services)
-    {
-        var factoryDescriptor = services.FirstOrDefault(d => d.ServiceType == typeof(ILoggerFactory));
-        if (factoryDescriptor?.ImplementationInstance is ILoggerFactory factory)
-            return factory.CreateLogger("FS.AutoServiceDiscovery.Plugins");
-        return NullLogger.Instance;
     }
 }

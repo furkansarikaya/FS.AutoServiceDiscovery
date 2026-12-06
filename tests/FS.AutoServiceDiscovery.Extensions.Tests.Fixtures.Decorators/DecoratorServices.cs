@@ -115,3 +115,23 @@ public sealed class TracingClock(IExternalClock inner) : IExternalClock
 
     public string Describe() => $"traced({inner.Describe()})";
 }
+
+// ── Conditional decorator: [ConditionalService] applies to decorators too ──
+
+public interface IAnnouncer
+{
+    string Announce();
+}
+
+[ServiceRegistration(ServiceLifetime.Transient)]
+public sealed class Announcer : IAnnouncer
+{
+    public string Announce() => "news";
+}
+
+[DecoratorService(typeof(IAnnouncer))]
+[ConditionalService("Decorators:Shout", "on")]
+public sealed class ShoutingAnnouncer(IAnnouncer inner) : IAnnouncer
+{
+    public string Announce() => inner.Announce().ToUpperInvariant();
+}

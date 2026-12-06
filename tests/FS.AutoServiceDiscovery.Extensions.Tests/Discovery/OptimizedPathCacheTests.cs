@@ -1,4 +1,5 @@
 using FS.AutoServiceDiscovery.Extensions.Caching;
+using FS.AutoServiceDiscovery.Extensions.Discovery;
 using FS.AutoServiceDiscovery.Extensions.Performance;
 using FS.AutoServiceDiscovery.Extensions.Tests.Fixtures.Basic;
 using FS.AutoServiceDiscovery.Extensions.Tests.Fixtures.Conditional;
@@ -6,8 +7,8 @@ using FS.AutoServiceDiscovery.Extensions.Tests.Fixtures.Conditional;
 namespace FS.AutoServiceDiscovery.Extensions.Tests.Discovery;
 
 /// <summary>
-/// The scan cache behind the optimized path, through a cache owned by the test
-/// (<c>AddAutoServicesWithCustomOptimizations</c>), so these tests can run in parallel with everything else.
+/// The assembly scan cache, through a cache owned by the test (<c>AddAutoServicesWithCustomOptimizations</c> or
+/// <c>CustomCache</c>), so these tests can run in parallel with everything else.
 /// </summary>
 public sealed class OptimizedPathCustomCacheTests
 {
@@ -16,9 +17,9 @@ public sealed class OptimizedPathCustomCacheTests
     {
         var cache = new MemoryAssemblyScanCache();
 
-        new ServiceCollection().AddAutoServicesWithCustomOptimizations(cache, new OptimizedTypeScanner(), null, Fixture.Basic);
+        new ServiceCollection().AddAutoServicesWithCustomOptimizations(cache, null, Fixture.Basic);
         var afterFirst = cache.GetStatistics();
-        new ServiceCollection().AddAutoServicesWithCustomOptimizations(cache, new OptimizedTypeScanner(), null, Fixture.Basic);
+        new ServiceCollection().AddAutoServicesWithCustomOptimizations(cache, null, Fixture.Basic);
         var afterSecond = cache.GetStatistics();
 
         Assert.Equal((1, 0, 1, 1), (afterFirst.TotalRequests, afterFirst.CacheHits, afterFirst.CacheMisses, afterFirst.CachedAssembliesCount));
@@ -30,8 +31,8 @@ public sealed class OptimizedPathCustomCacheTests
     public void Cached_scan_produces_the_same_registrations_as_a_fresh_one()
     {
         var cache = new MemoryAssemblyScanCache();
-        var fresh = new ServiceCollection().AddAutoServicesWithCustomOptimizations(cache, new OptimizedTypeScanner(), null, Fixture.Basic);
-        var cached = new ServiceCollection().AddAutoServicesWithCustomOptimizations(cache, new OptimizedTypeScanner(), null, Fixture.Basic);
+        var fresh = new ServiceCollection().AddAutoServicesWithCustomOptimizations(cache, null, Fixture.Basic);
+        var cached = new ServiceCollection().AddAutoServicesWithCustomOptimizations(cache, null, Fixture.Basic);
 
         Assert.Equal(1, cache.GetStatistics().CacheHits);
         Assert.Equal(fresh.Select(Describe), cached.Select(Describe));
@@ -41,11 +42,10 @@ public sealed class OptimizedPathCustomCacheTests
     public void Options_are_applied_after_the_cache_so_one_cached_scan_serves_different_options()
     {
         var cache = new MemoryAssemblyScanCache();
-        var scanner = new OptimizedTypeScanner();
 
-        var all = new ServiceCollection().AddAutoServicesWithCustomOptimizations(cache, scanner, null, Fixture.Basic);
-        var production = new ServiceCollection().AddAutoServicesWithCustomOptimizations(cache, scanner, o => o.Profile = "Production", Fixture.Basic);
-        var tests = new ServiceCollection().AddAutoServicesWithCustomOptimizations(cache, scanner, o => o.IsTestEnvironment = true, Fixture.Basic);
+        var all = new ServiceCollection().AddAutoServicesWithCustomOptimizations(cache, null, Fixture.Basic);
+        var production = new ServiceCollection().AddAutoServicesWithCustomOptimizations(cache, o => o.Profile = "Production", Fixture.Basic);
+        var tests = new ServiceCollection().AddAutoServicesWithCustomOptimizations(cache, o => o.IsTestEnvironment = true, Fixture.Basic);
 
         Assert.Equal(2, cache.GetStatistics().CacheHits);
         Assert.Equal(2, all.For<IEmailSender>().Count);
@@ -58,11 +58,10 @@ public sealed class OptimizedPathCustomCacheTests
     public void Conditions_are_evaluated_after_the_cache()
     {
         var cache = new MemoryAssemblyScanCache();
-        var scanner = new OptimizedTypeScanner();
 
-        var redis = new ServiceCollection().AddAutoServicesWithCustomOptimizations(cache, scanner,
+        var redis = new ServiceCollection().AddAutoServicesWithCustomOptimizations(cache,
             o => o.Configuration = TestConfiguration.From(("Cache:Provider", "Redis")), Fixture.Conditional);
-        var memory = new ServiceCollection().AddAutoServicesWithCustomOptimizations(cache, scanner,
+        var memory = new ServiceCollection().AddAutoServicesWithCustomOptimizations(cache,
             o => o.Configuration = TestConfiguration.From(("Cache:Provider", "Memory")), Fixture.Conditional);
 
         Assert.Equal(typeof(RedisCacheProvider), Assert.Single(redis.For<ICacheProvider>()).ImplementationType);
@@ -74,7 +73,7 @@ public sealed class OptimizedPathCustomCacheTests
     {
         var cache = new MemoryAssemblyScanCache();
 
-        var services = new ServiceCollection().AddAutoServicesWithCustomOptimizations(cache, new OptimizedTypeScanner(), null,
+        var services = new ServiceCollection().AddAutoServicesWithCustomOptimizations(cache, null,
             Fixture.Basic, Fixture.Generics);
 
         Assert.Equal(2, cache.GetStatistics().CachedAssembliesCount);
@@ -103,14 +102,14 @@ public sealed class OptimizedPathDefaultCacheTests
     public void ClearAllCaches_resets_the_default_cache_and_the_type_metadata_cache()
     {
         new ServiceCollection().AddAutoServices(DiscoveryPath.Optimized, Fixture.Basic);
-        Assert.True(OptimizedTypeScanner.GetCachedTypeCount() > 0);
+        Assert.True(TypeMetadata.CachedCount > 0);
 
         PerformanceServiceCollectionExtensions.ClearAllCaches();
 
         var statistics = PerformanceServiceCollectionExtensions.GetCacheStatistics();
         Assert.Equal(0, statistics.TotalRequests);
         Assert.Equal(0, statistics.CachedAssembliesCount);
-        Assert.Equal(0, OptimizedTypeScanner.GetCachedTypeCount());
+        Assert.Equal(0, TypeMetadata.CachedCount);
     }
 
     [Fact]

@@ -21,7 +21,7 @@ namespace FS.AutoServiceDiscovery.Extensions.Attributes;
 /// </remarks>
 /// <seealso cref="IConditionalContext"/>
 /// <seealso cref="ServiceRegistrationAttribute"/>
-[AttributeUsage(AttributeTargets.Class, AllowMultiple = true)]
+[AttributeUsage(AttributeTargets.Class, AllowMultiple = true, Inherited = false)]
 public class ConditionalServiceAttribute : Attribute
 {
     /// <summary>

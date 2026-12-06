@@ -55,20 +55,12 @@ public sealed class FluentBuilderTests
     [Fact]
     public void ConfigureAutoServicesFromCurrentAssembly_scans_the_calling_assembly()
     {
-        var scanned = new HashSet<Assembly>();
         var services = new ServiceCollection();
 
-        services.ConfigureAutoServicesFromCurrentAssembly()
-            .WithPerformanceOptimizations(false)
-            .IncludeOnlyTypes(t =>
-            {
-                scanned.Add(t.Assembly);
-                return false;
-            })
-            .Apply();
+        CallingAssembly.ConfigureAutoServicesFromCurrentAssembly(services);
 
-        Assert.Equal([typeof(FluentBuilderTests).Assembly], scanned);
-        Assert.Empty(services);
+        Assert.Single(services.For<ISingletonClock>());
+        Assert.All(services, d => Assert.Equal(Fixture.Basic, (d.IsKeyedService ? d.KeyedImplementationType : d.ImplementationType)!.Assembly));
     }
 
     [Fact]

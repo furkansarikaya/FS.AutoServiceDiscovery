@@ -25,12 +25,17 @@ namespace FS.AutoServiceDiscovery.Extensions.Attributes;
 /// <remarks>
 /// This attribute supports keyed services (.NET 8+), TryAdd pattern for duplicate prevention,
 /// and multiple interface registration via the <see cref="ServiceTypes"/> property.
-/// For open generic registrations, use <see cref="OpenGenericRegistrationAttribute"/> instead.
+/// For open generic registrations, use <see cref="OpenGenericRegistrationAttribute"/> instead: a generic type
+/// definition marked with this attribute is skipped with a warning.
+/// <para>
+/// The attribute is not inherited: a subclass of a registered class is discovered only when it carries the attribute
+/// itself. Non-public (including nested private) classes are discovered.
+/// </para>
 /// </remarks>
 /// <seealso cref="OpenGenericRegistrationAttribute"/>
 /// <seealso cref="DecoratorServiceAttribute"/>
 /// <seealso cref="ConditionalServiceAttribute"/>
-[AttributeUsage(AttributeTargets.Class, AllowMultiple = false)]
+[AttributeUsage(AttributeTargets.Class, AllowMultiple = false, Inherited = false)]
 public class ServiceRegistrationAttribute(ServiceLifetime lifetime) : Attribute
 {
     /// <summary>

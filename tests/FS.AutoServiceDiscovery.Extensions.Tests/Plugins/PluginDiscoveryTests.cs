@@ -3,9 +3,15 @@ using Microsoft.Extensions.Logging;
 
 namespace FS.AutoServiceDiscovery.Extensions.Tests.Plugins;
 
-/// <summary><c>AddAutoServicesWithPlugins</c> / <c>AddAutoServicesWithPlugin</c>.</summary>
+/// <summary>
+/// <c>AddAutoServicesWithPlugins</c> / <c>AddAutoServicesWithPlugin</c>. Attribute discovery runs too, so tests that
+/// look at exactly what the plugins register scan <see cref="NoAttributedTypes"/> (the test assembly declares no
+/// discovery attributes).
+/// </summary>
 public sealed class PluginDiscoveryTests
 {
+    private static Assembly NoAttributedTypes => typeof(PluginDiscoveryTests).Assembly;
+
     [Fact]
     public void Registers_what_the_plugins_discover_ordered_by_service_order()
     {
@@ -16,7 +22,7 @@ public sealed class PluginDiscoveryTests
             new TestPlugin("first", 1) { Discover = (_, _) => [TestPlugin.Info<IPluginService, PluginServiceA>(ServiceLifetime.Singleton, order: 5)] }
         };
 
-        var returned = services.AddAutoServicesWithPlugins(plugins, null, Fixture.Basic);
+        var returned = services.AddAutoServicesWithPlugins(plugins, null, NoAttributedTypes);
 
         Assert.Same(services, returned);
         Assert.Equal([(typeof(PluginServiceB), ServiceLifetime.Scoped), (typeof(PluginServiceA), ServiceLifetime.Singleton)],
@@ -30,7 +36,7 @@ public sealed class PluginDiscoveryTests
         var low = new TestPlugin("low", 10) { Discover = (_, _) => { order.Add("low"); return [TestPlugin.Info<IPluginService, PluginServiceB>()]; } };
         var high = new TestPlugin("high", 1) { Discover = (_, _) => { order.Add("high"); return [TestPlugin.Info<IPluginService, PluginServiceA>()]; } };
 
-        new ServiceCollection().AddAutoServicesWithPlugins([low, high], null, Fixture.Basic);
+        new ServiceCollection().AddAutoServicesWithPlugins([low, high], null, NoAttributedTypes);
 
         Assert.Equal(["high", "low"], order);
         Assert.Equal([0], high.PreviouslyDiscoveredCounts);
@@ -116,7 +122,7 @@ public sealed class PluginDiscoveryTests
 
         Assert.Contains(logs.MessagesAt(LogLevel.Warning), m => m.Contains("watch out"));
         Assert.Contains(logs.MessagesAt(LogLevel.Information), m => m.Contains("fyi"));
-        Assert.All(logs.Entries, e => Assert.Equal("FS.AutoServiceDiscovery.Plugins", e.Category));
+        Assert.All(logs.Entries.Where(e => e.Message.Contains("chatty")), e => Assert.Equal("FS.AutoServiceDiscovery.Plugins", e.Category));
         Assert.Single(services.For<IPluginService>());
     }
 
@@ -142,6 +148,166 @@ public sealed class PluginDiscoveryTests
         services.AddAutoServicesWithPlugin<StaticPlugin>(null, Fixture.Basic);
 
         Assert.Equal(typeof(PluginServiceC), Assert.Single(services.For<IPluginService>()).ImplementationType);
+    }
+
+    // ── Plugins go through the same pipeline as attribute discovery ──
+
+    [Fact]
+    public void Attribute_discovery_runs_next_to_the_plugins()
+    {
+        var services = new ServiceCollection();
+        var plugin = new TestPlugin("p") { Discover = (_, _) => [TestPlugin.Info<IPluginService, PluginServiceA>()] };
+
+        services.AddAutoServicesWithPlugin(plugin, null, Fixture.Basic);
+
+        Assert.Single(services.For<Fixtures.Basic.ISingletonClock>());
+        Assert.Equal(typeof(PluginServiceA), Assert.Single(services.For<IPluginService>()).ImplementationType);
+    }
+
+    [Fact]
+    public void Plugins_see_the_attribute_discovered_services_and_decorators_when_validating()
+    {
+        IReadOnlyList<ServiceRegistrationInfo>? seen = null;
+        var plugin = new TestPlugin("p") { Validate = (_, all) => { seen = all; return PluginValidationResult.Success(); } };
+
+        new ServiceCollection().AddAutoServicesWithPlugin(plugin, null, Fixture.Decorators);
+
+        Assert.Contains(seen!, i => i.ImplementationType == typeof(Fixtures.Decorators.MessageSender) && !i.IsDecorator);
+        Assert.Contains(seen!, i => i.ImplementationType == typeof(Fixtures.Decorators.LoggingMessageSender) && i.IsDecorator);
+    }
+
+    [Fact]
+    public void Plugin_service_key_registers_a_keyed_service()
+    {
+        var info = TestPlugin.Info<IPluginService, PluginServiceA>();
+        info.ServiceKey = "a";
+        var services = new ServiceCollection();
+
+        services.AddAutoServicesWithPlugin(new TestPlugin("p") { Discover = (_, _) => [info] }, null, NoAttributedTypes);
+
+        var descriptor = Assert.Single(services.For<IPluginService>());
+        Assert.True(descriptor.IsKeyedService);
+        Assert.Equal("a", descriptor.ServiceKey);
+        using var provider = services.BuildStrict();
+        Assert.IsType<PluginServiceA>(provider.GetRequiredKeyedService<IPluginService>("a"));
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void Plugin_registrations_honor_TryAdd(bool perRegistration, bool byDefault)
+    {
+        var info = TestPlugin.Info<IPluginService, PluginServiceA>();
+        info.UseTryAdd = perRegistration;
+        var existing = new PluginServiceC();
+        var services = new ServiceCollection();
+        services.AddSingleton<IPluginService>(existing);
+
+        services.AddAutoServicesWithPlugin(new TestPlugin("p") { Discover = (_, _) => [info] }, o => o.UseTryAddByDefault = byDefault,
+            NoAttributedTypes);
+
+        Assert.Same(existing, Assert.Single(services.For<IPluginService>()).ImplementationInstance);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Plugin_decorators_wrap_the_registered_service(bool setsDecoratedServiceType)
+    {
+        var decorator = new ServiceRegistrationInfo
+        {
+            ServiceType = typeof(IPluginService), ImplementationType = typeof(PluginDecorator), IsDecorator = true,
+            DecoratedServiceType = setsDecoratedServiceType ? typeof(IPluginService) : null
+        };
+        var plugin = new TestPlugin("p") { Discover = (_, _) => [decorator, TestPlugin.Info<IPluginService, PluginServiceA>()] };
+        var services = new ServiceCollection();
+
+        services.AddAutoServicesWithPlugin(plugin, null, NoAttributedTypes);
+
+        using var provider = services.BuildStrict();
+        var resolved = Assert.IsType<PluginDecorator>(provider.GetRequiredService<IPluginService>());
+        Assert.IsType<PluginServiceA>(resolved.Inner);
+    }
+
+    [Fact]
+    public void Scope_validation_covers_plugin_registrations()
+    {
+        var plugin = new TestPlugin("p")
+        {
+            Discover = (_, _) =>
+            [
+                TestPlugin.Info<Fixtures.Scopes.IRequestContext, Fixtures.Scopes.RequestContext>(ServiceLifetime.Scoped),
+                TestPlugin.Info<Fixtures.Scopes.IReportCache, Fixtures.Scopes.ReportCache>(ServiceLifetime.Singleton)
+            ]
+        };
+
+        var ex = Assert.Throws<InvalidOperationException>(() => new ServiceCollection().AddAutoServicesWithPlugin(plugin, o =>
+        {
+            o.EnableScopeValidation = true;
+            o.ThrowOnScopeViolation = true;
+        }, NoAttributedTypes));
+
+        Assert.Contains(nameof(Fixtures.Scopes.ReportCache), ex.Message);
+    }
+
+    [Fact]
+    public void Plugin_InvalidOperationException_is_wrapped_like_any_other_exception()
+    {
+        var plugin = new TestPlugin("broken") { Discover = (_, _) => throw new InvalidOperationException("inner") };
+
+        var ex = Assert.Throws<InvalidOperationException>(() =>
+            new ServiceCollection().AddAutoServicesWithPlugin(plugin, null, NoAttributedTypes));
+
+        Assert.Equal("Plugin 'broken' encountered an error during discovery: inner", ex.Message);
+        Assert.Equal("inner", Assert.IsType<InvalidOperationException>(ex.InnerException).Message);
+    }
+
+    [Fact]
+    public void Plugin_validation_exception_is_wrapped()
+    {
+        var plugin = new TestPlugin("p") { Validate = (_, _) => throw new ArgumentException("bad input") };
+
+        var ex = Assert.Throws<InvalidOperationException>(() =>
+            new ServiceCollection().AddAutoServicesWithPlugin(plugin, null, NoAttributedTypes));
+
+        Assert.IsType<ArgumentException>(ex.InnerException);
+    }
+
+    [Fact]
+    public void Discovered_services_are_enumerated_once()
+    {
+        var enumerations = 0;
+
+        IEnumerable<ServiceRegistrationInfo> Lazy()
+        {
+            enumerations++;
+            yield return TestPlugin.Info<IPluginService, PluginServiceA>();
+        }
+
+        var logs = new CapturingLoggerFactory();
+        var services = new ServiceCollection();
+        services.AddSingleton<ILoggerFactory>(logs);
+
+        services.AddAutoServicesWithPlugin(new TestPlugin("p") { Discover = (_, _) => Lazy() }, null, NoAttributedTypes);
+
+        Assert.Equal(1, enumerations);
+        Assert.Single(services.For<IPluginService>());
+    }
+
+    [Fact]
+    public void Plugins_with_equal_priority_run_in_name_order()
+    {
+        var order = new List<string>();
+        TestPlugin Plugin(string name) => new(name, 5) { Discover = (_, _) => { order.Add(name); return []; } };
+
+        new ServiceCollection().AddAutoServicesWithPlugins([Plugin("charlie"), Plugin("alpha"), Plugin("bravo")], null, NoAttributedTypes);
+
+        Assert.Equal(["alpha", "bravo", "charlie"], order);
+    }
+
+    public sealed class PluginDecorator(IPluginService inner) : IPluginService
+    {
+        public IPluginService Inner => inner;
     }
 
     public sealed class StaticPlugin : IServiceDiscoveryPlugin

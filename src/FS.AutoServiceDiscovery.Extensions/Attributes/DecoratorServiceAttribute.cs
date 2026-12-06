@@ -31,10 +31,14 @@ namespace FS.AutoServiceDiscovery.Extensions.Attributes;
 /// Multiple decorators can be applied to the same service. They are chained
 /// in order, with each decorator wrapping the previous one.
 /// </para>
+/// <para>
+/// The attribute is not inherited. <see cref="ConditionalServiceAttribute"/> conditions on a decorator decide whether
+/// it is applied.
+/// </para>
 /// </remarks>
 /// <param name="decoratedServiceType">The service type being decorated</param>
 /// <seealso cref="ServiceRegistrationAttribute"/>
-[AttributeUsage(AttributeTargets.Class, AllowMultiple = false)]
+[AttributeUsage(AttributeTargets.Class, AllowMultiple = false, Inherited = false)]
 public class DecoratorServiceAttribute(Type decoratedServiceType) : Attribute
 {
     /// <summary>

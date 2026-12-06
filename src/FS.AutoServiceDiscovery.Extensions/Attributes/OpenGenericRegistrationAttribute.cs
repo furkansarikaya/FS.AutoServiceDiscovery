@@ -24,10 +24,15 @@ namespace FS.AutoServiceDiscovery.Extensions.Attributes;
 /// The service type is determined by convention (I{ClassName} without the generic arity suffix)
 /// or can be explicitly specified using the <see cref="ServiceType"/> property.
 /// </para>
+/// <para>
+/// The attribute applies only to generic type definitions and is not inherited.
+/// <see cref="ConditionalServiceAttribute"/> and <c>UseTryAddByDefault</c> apply to open generic registrations as
+/// they do to other registrations.
+/// </para>
 /// </remarks>
 /// <param name="lifetime">The service lifetime (Singleton, Scoped, or Transient)</param>
 /// <seealso cref="ServiceRegistrationAttribute"/>
-[AttributeUsage(AttributeTargets.Class, AllowMultiple = false)]
+[AttributeUsage(AttributeTargets.Class, AllowMultiple = false, Inherited = false)]
 public class OpenGenericRegistrationAttribute(ServiceLifetime lifetime) : Attribute
 {
     /// <summary>

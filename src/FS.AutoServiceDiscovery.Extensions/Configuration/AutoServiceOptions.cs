@@ -39,9 +39,8 @@ public class AutoServiceOptions
     public bool IsTestEnvironment { get; set; } = false;
     
     /// <summary>
-    /// Gets or sets whether to enable logging of service registration operations.
-    /// When enabled, each registered service will be logged to the console.
-    /// Default is true.
+    /// Gets or sets whether discovery writes log messages (to the <c>ILoggerFactory</c> instance registered in the
+    /// service collection). When false, nothing is logged. Default is true.
     /// </summary>
     public bool EnableLogging { get; set; } = true;
     
@@ -52,29 +51,28 @@ public class AutoServiceOptions
     public IConfiguration? Configuration { get; set; }
     
     /// <summary>
-    /// Gets or sets whether to enable performance optimizations such as caching and parallel processing.
-    /// When enabled, the discovery process will use assembly caching and optimized scanning algorithms.
-    /// Default is true.
+    /// Gets or sets whether assembly scans go through the assembly scan cache: <see cref="CustomCache"/> when set,
+    /// otherwise a process-wide in-memory cache. Only the raw candidate types are cached; every other option is
+    /// applied after the cache, so it never changes what is registered. Default is true.
     /// </summary>
     public bool EnablePerformanceOptimizations { get; set; } = true;
     
     /// <summary>
-    /// Gets or sets whether to enable parallel processing when scanning multiple assemblies.
-    /// This can significantly improve performance when scanning many large assemblies.
-    /// Default is true.
+    /// Gets or sets whether several assemblies may be scanned in parallel. Only discoveries of four or more
+    /// assemblies are parallelized; registrations come out in the same order either way. Default is true.
     /// </summary>
     public bool EnableParallelProcessing { get; set; } = true;
     
     /// <summary>
-    /// Gets or sets the custom assembly scan cache implementation.
-    /// If not provided, a default in-memory cache will be used.
+    /// Gets or sets the assembly scan cache to use instead of the process-wide default cache. Used only when
+    /// <see cref="EnablePerformanceOptimizations"/> is true.
     /// </summary>
     public IAssemblyScanCache? CustomCache { get; set; }
     
     /// <summary>
-    /// Gets or sets the maximum degree of parallelism for assembly scanning.
-    /// If not specified, defaults to the number of processor cores.
-    /// Setting this to 1 effectively disables parallel processing.
+    /// Gets or sets the maximum number of assemblies scanned at the same time when
+    /// <see cref="EnableParallelProcessing"/> is true. Null means the number of processors; 1 scans sequentially.
+    /// Values below 1 are rejected with an <see cref="ArgumentOutOfRangeException"/> when discovery runs.
     /// </summary>
     public int? MaxDegreeOfParallelism { get; set; }
     

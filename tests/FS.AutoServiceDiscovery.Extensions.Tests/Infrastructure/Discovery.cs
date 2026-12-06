@@ -9,14 +9,16 @@ using Xunit.v3;
 namespace FS.AutoServiceDiscovery.Extensions.Tests.Infrastructure;
 
 /// <summary>
-/// The two discovery implementations behind <c>AddAutoServices</c>: the reflection loop in
-/// <c>ServiceCollectionExtensions</c> (performance optimizations off) and the cached scanner in
-/// <c>PerformanceServiceCollectionExtensions</c> (the default). Tests that run over both pin the behavior the
-/// paths share, so they keep guarding it when the two are unified.
+/// The two ways one discovery pipeline gets its candidate types: scanning the assembly every time
+/// (<c>EnablePerformanceOptimizations = false</c>) or through the assembly scan cache (the default). They used to be
+/// two separate implementations; tests that run over both pin that the cache never changes what is registered.
 /// </summary>
 public enum DiscoveryPath
 {
+    /// <summary>No scan cache.</summary>
     Standard,
+
+    /// <summary>Through the process-wide default scan cache.</summary>
     Optimized
 }
 

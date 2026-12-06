@@ -130,9 +130,6 @@ public static class AutoDiscoveryServiceCollectionExtensions
     /// </summary>
     private static void RegisterPerformanceMonitoring(IServiceCollection services, AutoDiscoveryInfrastructureOptions options)
     {
-        // Register the optimized type scanner as a core component
-        services.TryAddTransient<OptimizedTypeScanner>();
-
         // Conditional registration of performance metrics collector
         if (options.EnablePerformanceMetrics)
         {

@@ -61,3 +61,16 @@ public interface INotGeneric;
 /// <summary>OpenGenericRegistration on a non-generic type is ignored.</summary>
 [OpenGenericRegistration(ServiceLifetime.Transient)]
 public sealed class NotGeneric : INotGeneric;
+
+public interface IFeatureStore<T>;
+
+/// <summary>[ConditionalService] applies to open generics too.</summary>
+[OpenGenericRegistration(ServiceLifetime.Scoped)]
+[ConditionalService("Features:Store", "on")]
+public sealed class FeatureStore<T> : IFeatureStore<T>;
+
+public interface IMisattributed<T>;
+
+/// <summary>[ServiceRegistration] on a generic type definition: skipped with a warning (use [OpenGenericRegistration]).</summary>
+[ServiceRegistration(ServiceLifetime.Scoped)]
+public sealed class Misattributed<T> : IMisattributed<T>;

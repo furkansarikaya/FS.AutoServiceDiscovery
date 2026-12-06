@@ -4,7 +4,7 @@ using FS.AutoServiceDiscovery.Extensions.Architecture;
 using FS.AutoServiceDiscovery.Extensions.Architecture.Conventions;
 using FS.AutoServiceDiscovery.Extensions.Configuration;
 using FS.AutoServiceDiscovery.Extensions.Configuration.FluentConfiguration;
-using FS.AutoServiceDiscovery.Extensions.Performance;
+using FS.AutoServiceDiscovery.Extensions.Discovery;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -655,44 +655,6 @@ public class FluentAutoServiceConfigurationBuilder
         options.ThrowOnScopeViolation = _throwOnScopeViolation;
         options.UseTryAddByDefault = _useTryAddByDefault;
 
-        // Apply the configuration using the appropriate discovery method
-        if (options.EnablePerformanceOptimizations)
-        {
-            return _services.AddAutoServicesWithPerformanceOptimizations(
-                opts => CopyOptionsToTarget(options, opts),
-                assemblies);
-        }
-        else
-        {
-            return _services.AddAutoServices(
-                opts => CopyOptionsToTarget(options, opts),
-                assemblies);
-        }
-    }
-
-    /// <summary>
-    /// Copies configuration values from the fluent options to the target options object.
-    /// This method handles the translation between the fluent configuration format and
-    /// the standard AutoServiceOptions format used by the core discovery system.
-    /// </summary>
-    /// <param name="source">The options built from the fluent configuration.</param>
-    /// <param name="target">The target options object to populate.</param>
-    private static void CopyOptionsToTarget(AutoServiceOptions source, AutoServiceOptions target)
-    {
-        target.Profile = source.Profile;
-        target.IsTestEnvironment = source.IsTestEnvironment;
-        target.EnableLogging = source.EnableLogging;
-        target.Configuration = source.Configuration;
-        target.EnablePerformanceOptimizations = source.EnablePerformanceOptimizations;
-        target.EnableParallelProcessing = source.EnableParallelProcessing;
-        target.EnablePerformanceMetrics = source.EnablePerformanceMetrics;
-        target.CustomCache = source.CustomCache;
-        target.MaxDegreeOfParallelism = source.MaxDegreeOfParallelism;
-        target.EnablePlugins = source.EnablePlugins;
-        target.UseTryAddByDefault = source.UseTryAddByDefault;
-        target.EnableScopeValidation = source.EnableScopeValidation;
-        target.ThrowOnScopeViolation = source.ThrowOnScopeViolation;
-        target.TypeExcludeFilters = source.TypeExcludeFilters;
-        target.TypeIncludeFilters = source.TypeIncludeFilters;
+        return DiscoveryEngine.Register(_services, new DiscoveryRequest { Options = options, Assemblies = assemblies });
     }
 }

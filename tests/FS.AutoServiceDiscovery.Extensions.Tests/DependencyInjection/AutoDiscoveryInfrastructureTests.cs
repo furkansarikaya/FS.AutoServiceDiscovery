@@ -27,7 +27,6 @@ public sealed class AutoDiscoveryInfrastructureTests
         Assert.IsType<AutoDiscoveryInfrastructureOptions>(provider.GetRequiredService<AutoDiscoveryInfrastructureOptions>());
         Assert.IsType<MemoryAssemblyScanCache>(provider.GetRequiredService<IAssemblyScanCache>());
         Assert.Same(provider.GetRequiredService<IAssemblyScanCache>(), provider.GetRequiredService<IAssemblyScanCache>());
-        Assert.IsType<OptimizedTypeScanner>(provider.GetRequiredService<OptimizedTypeScanner>());
         Assert.IsType<NoOpPerformanceMetricsCollector>(provider.GetRequiredService<IPerformanceMetricsCollector>());
         Assert.IsType<PluginCoordinator>(provider.GetRequiredService<IPluginCoordinator>());
         Assert.IsType<OptimizedDiscoveryService>(provider.GetRequiredService<IOptimizedDiscoveryService>());
@@ -214,13 +213,13 @@ public sealed class AutoDiscoveryInfrastructureTests
 
     public sealed class CountingCache : IAssemblyScanCache
     {
-        public bool TryGetCachedResults(Assembly assembly, out IEnumerable<ServiceRegistrationInfo>? cachedResults)
+        public bool TryGetCachedResults(Assembly assembly, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out IReadOnlyList<Type>? candidateTypes)
         {
-            cachedResults = null;
+            candidateTypes = null;
             return false;
         }
 
-        public void CacheResults(Assembly assembly, IEnumerable<ServiceRegistrationInfo> results)
+        public void CacheResults(Assembly assembly, IReadOnlyList<Type> candidateTypes)
         {
         }
 
