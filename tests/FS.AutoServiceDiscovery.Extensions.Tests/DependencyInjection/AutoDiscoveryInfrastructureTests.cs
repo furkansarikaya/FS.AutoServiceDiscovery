@@ -47,27 +47,6 @@ public sealed class AutoDiscoveryInfrastructureTests
     }
 
     [Fact]
-    public void Default_cache_configuration_is_the_production_preset()
-    {
-        using var provider = Build();
-
-        var configuration = provider.GetRequiredService<CacheConfiguration>();
-
-        Assert.Equal(CacheConfiguration.ForProduction().MaxCachedAssemblies, configuration.MaxCachedAssemblies);
-        Assert.Equal(CacheConfiguration.ForProduction().MaxCacheAge, configuration.MaxCacheAge);
-    }
-
-    [Fact]
-    public void Given_cache_configuration_is_registered()
-    {
-        var configuration = CacheConfiguration.ForTesting();
-
-        using var provider = Build(o => o.CacheConfiguration = configuration);
-
-        Assert.Same(configuration, provider.GetRequiredService<CacheConfiguration>());
-    }
-
-    [Fact]
     public void EnablePerformanceMetrics_registers_the_real_collector()
     {
         using var provider = Build(o => o.EnablePerformanceMetrics = true);
@@ -154,18 +133,6 @@ public sealed class AutoDiscoveryInfrastructureTests
     }
 
     [Fact]
-    public void UseCacheConfiguration_registers_the_configuration()
-    {
-        var configuration = CacheConfiguration.ForDevelopment();
-        var services = new ServiceCollection();
-
-        services.UseCacheConfiguration(configuration);
-
-        using var provider = services.BuildStrict();
-        Assert.Same(configuration, provider.GetRequiredService<CacheConfiguration>());
-    }
-
-    [Fact]
     public void EnablePerformanceMonitoring_swaps_the_no_op_collector()
     {
         var services = new ServiceCollection();
@@ -175,25 +142,6 @@ public sealed class AutoDiscoveryInfrastructureTests
 
         Assert.Equal(typeof(PerformanceMetricsCollector), Assert.Single(services.For<IPerformanceMetricsCollector>()).ImplementationType);
         Assert.Single(new ServiceCollection().EnablePerformanceMonitoring().For<IPerformanceMetricsCollector>());
-    }
-
-    [Fact]
-    public void Cache_configuration_presets()
-    {
-        var development = CacheConfiguration.ForDevelopment();
-        var production = CacheConfiguration.ForProduction();
-        var testing = CacheConfiguration.ForTesting();
-        var defaults = new CacheConfiguration();
-
-        Assert.Equal((20, TimeSpan.FromMinutes(10), true, false),
-            (development.MaxCachedAssemblies, development.MaxCacheAge, development.EnableDetailedLogging, development.EnablePreloading));
-        Assert.Equal((100, TimeSpan.FromHours(4), false, true),
-            (production.MaxCachedAssemblies, production.MaxCacheAge, production.EnableDetailedLogging, production.EnablePreloading));
-        Assert.Equal((10, TimeSpan.FromMinutes(1), false, false),
-            (testing.MaxCachedAssemblies, testing.MaxCacheAge, testing.EnableDetailedLogging, testing.EnablePreloading));
-        Assert.Equal((50, TimeSpan.FromHours(1), false, false),
-            (defaults.MaxCachedAssemblies, defaults.MaxCacheAge, defaults.EnableDetailedLogging, defaults.EnablePreloading));
-        Assert.Empty(defaults.PreloadPatterns);
     }
 
     public sealed class SuffixConvention(string suffix) : INamingConvention

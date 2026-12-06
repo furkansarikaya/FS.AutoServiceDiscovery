@@ -31,7 +31,6 @@ namespace FS.AutoServiceDiscovery.Extensions.DependencyInjection;
 /// services.AddAutoDiscoveryInfrastructure(options =>
 /// {
 ///     options.EnablePerformanceMetrics = true;
-///     options.CacheConfiguration = CacheConfiguration.ForProduction();
 ///     options.AddNamingConvention&lt;CustomNamingConvention&gt;();
 ///     options.AddPlugin&lt;CustomDiscoveryPlugin&gt;();
 /// });
@@ -54,19 +53,6 @@ public class AutoDiscoveryInfrastructureOptions
     /// observability with performance.
     /// </summary>
     public bool EnablePerformanceMetrics { get; set; } = false;
-
-    /// <summary>
-    /// Gets or sets the configuration object for cache behavior and performance tuning.
-    /// 
-    /// This allows fine-grained control over how the assembly scan cache operates:
-    /// - Memory usage limits
-    /// - Eviction policies
-    /// - Cache invalidation strategies
-    /// - Performance thresholds
-    /// 
-    /// If not provided, the system will use sensible defaults that work well for most applications.
-    /// </summary>
-    public CacheConfiguration? CacheConfiguration { get; set; }
 
     /// <summary>
     /// Gets the collection of custom naming convention types to register with the system.

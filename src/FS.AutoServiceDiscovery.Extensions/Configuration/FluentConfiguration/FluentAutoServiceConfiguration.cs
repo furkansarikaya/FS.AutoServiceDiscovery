@@ -482,7 +482,6 @@ public class FluentAutoServiceConfiguration : IFluentAutoServiceConfiguration
             Configuration = _configuration,
             EnablePerformanceOptimizations = _performanceOptimizations,
             EnableParallelProcessing = _performanceOptimizations,
-            EnablePerformanceMetrics = _performanceOptimizations,
             TypeExcludeFilters = new List<Func<Type, bool>>(_typeFilters),
             TypeIncludeFilters = new List<Func<Type, bool>>(_includeFilters),
             DefaultLifetime = _defaultLifetime ?? ServiceLifetime.Scoped,

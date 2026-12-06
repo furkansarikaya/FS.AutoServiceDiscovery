@@ -84,18 +84,7 @@ public static class AutoDiscoveryServiceCollectionExtensions
     private static void RegisterCachingServices(IServiceCollection services, AutoDiscoveryInfrastructureOptions options)
     {
         // Register the default cache implementation with factory pattern for dependency injection
-        services.TryAddSingleton<IAssemblyScanCache>(serviceProvider =>
-        {
-            var cache = new MemoryAssemblyScanCache();
-            
-            // In future versions, we could inject additional services here:
-            // var logger = serviceProvider.GetService<ILogger<MemoryAssemblyScanCache>>();
-            // var metricsCollector = serviceProvider.GetService<IPerformanceMetricsCollector>();
-            // cache.SetLogger(logger);
-            // cache.SetMetricsCollector(metricsCollector);
-            
-            return cache;
-        });
+        services.TryAddSingleton<IAssemblyScanCache, MemoryAssemblyScanCache>();
 
         // Register cache statistics as a transient service for easy access by monitoring components
         services.TryAddTransient<CacheStatistics>(serviceProvider =>
@@ -103,22 +92,6 @@ public static class AutoDiscoveryServiceCollectionExtensions
             var cache = serviceProvider.GetRequiredService<IAssemblyScanCache>();
             return cache.GetStatistics();
         });
-
-        // Register cache configuration if provided
-        if (options.CacheConfiguration != null)
-        {
-            services.TryAddSingleton(options.CacheConfiguration);
-        }
-        else
-        {
-            // Provide default cache configuration based on environment
-            services.TryAddSingleton<CacheConfiguration>(serviceProvider =>
-            {
-                // In a real implementation, we might determine this based on environment variables
-                // or other configuration sources
-                return CacheConfiguration.ForProduction();
-            });
-        }
     }
 
     /// <summary>
@@ -259,18 +232,6 @@ public static class AutoDiscoveryServiceCollectionExtensions
         }
 
         services.AddSingleton<IAssemblyScanCache, TCache>();
-        return services;
-    }
-
-    /// <summary>
-    /// Configures the auto-discovery system to use a specific cache configuration.
-    /// 
-    /// This method provides a fluent way to customize cache behavior without needing to
-    /// replace the entire cache implementation.
-    /// </summary>
-    public static IServiceCollection UseCacheConfiguration(this IServiceCollection services, CacheConfiguration configuration)
-    {
-        services.AddSingleton(configuration);
         return services;
     }
 
