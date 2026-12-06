@@ -109,6 +109,50 @@ public sealed class AutoDiscoveryInfrastructureTests
     }
 
     [Fact]
+    public void Coordinator_receives_the_plugins_added_through_the_options()
+    {
+        var instance = new TestPlugin("instance", 1);
+
+        using var provider = Build(o => o.AddPlugin<PluginDiscoveryTests.StaticPlugin>().AddPlugin(instance));
+
+        var registered = provider.GetRequiredService<IPluginCoordinator>().GetRegisteredPlugins().ToList();
+        Assert.Equal(["instance", "static"], registered.Select(p => p.Name).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void Coordinator_receives_the_plugins_added_with_AddServiceDiscoveryPlugin()
+    {
+        using var provider = Build(more: s => s.AddServiceDiscoveryPlugin<PluginDiscoveryTests.StaticPlugin>());
+
+        Assert.Equal("static", Assert.Single(provider.GetRequiredService<IPluginCoordinator>().GetRegisteredPlugins()).Name);
+    }
+
+    [Fact]
+    public async Task Optimized_discovery_runs_the_plugins_registered_in_the_container()
+    {
+        var plugin = new TestPlugin("instance") { Discover = (_, _) => [TestPlugin.Info<IPluginService, PluginServiceA>(ServiceLifetime.Singleton)] };
+        using var provider = Build(o => o.AddPlugin(plugin));
+
+        var result = await provider.GetRequiredService<IOptimizedDiscoveryService>()
+            .DiscoverServicesAsync([Fixture.Scopes], new AutoServiceOptions { UseGeneratedManifests = false });
+
+        Assert.True(result.IsSuccessful);
+        Assert.Contains(result.AllDiscoveredServices, i => i.ImplementationType == typeof(PluginServiceA));
+        Assert.Equal(["instance"], result.PluginExecutionResult!.PluginResults.Select(r => r.PluginName));
+        Assert.Contains("Discover:FS.AutoServiceDiscovery.Extensions.Tests.Fixtures.Scopes", plugin.Calls);
+    }
+
+    [Fact]
+    public void Duplicate_plugin_names_are_rejected_when_the_coordinator_is_created()
+    {
+        using var provider = Build(o => o.AddPlugin(new TestPlugin("same")).AddPlugin(new TestPlugin("same")));
+
+        var ex = Assert.Throws<InvalidOperationException>(() => provider.GetRequiredService<IPluginCoordinator>());
+
+        Assert.Contains("A plugin with name 'same' is already registered", ex.Message);
+    }
+
+    [Fact]
     public void UseAssemblyScanCache_replaces_the_cache()
     {
         var services = new ServiceCollection();

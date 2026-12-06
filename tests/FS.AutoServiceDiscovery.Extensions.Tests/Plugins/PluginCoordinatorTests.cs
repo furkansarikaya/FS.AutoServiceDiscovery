@@ -22,6 +22,24 @@ public sealed class PluginCoordinatorTests
     }
 
     [Fact]
+    public void Constructor_registers_the_plugins_it_is_given()
+    {
+        var coordinator = new PluginCoordinator(_metrics, NullLogger<PluginCoordinator>.Instance, plugins: [new TestPlugin("a"), new TestPlugin("b", 2)]);
+
+        Assert.Equal(["a", "b"], coordinator.GetRegisteredPlugins().Select(p => p.Name).Order(StringComparer.Ordinal));
+        Assert.Equal(2, coordinator.GetStatistics().RegisteredPluginsCount);
+    }
+
+    [Fact]
+    public void Constructor_applies_the_registration_rules_to_the_plugins_it_is_given()
+    {
+        Assert.Throws<ArgumentException>(() =>
+            new PluginCoordinator(_metrics, NullLogger<PluginCoordinator>.Instance, plugins: [new TestPlugin(" ")]));
+        Assert.Throws<InvalidOperationException>(() =>
+            new PluginCoordinator(_metrics, NullLogger<PluginCoordinator>.Instance, plugins: [new TestPlugin("a"), new TestPlugin("a")]));
+    }
+
+    [Fact]
     public void RegisterPlugin_lists_the_plugin()
     {
         _coordinator.RegisterPlugin(new TestPlugin("alpha", 5));

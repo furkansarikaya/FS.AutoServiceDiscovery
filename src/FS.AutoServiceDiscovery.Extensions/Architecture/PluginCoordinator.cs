@@ -59,14 +59,26 @@ public class PluginCoordinator : IPluginCoordinator
     /// Creates the meter for plugin metrics (<c>fs.auto_service_discovery.plugin.duration</c>); the container's
     /// <see cref="IMeterFactory"/> when one is registered. Without it, metrics go to the static meter.
     /// </param>
+    /// <param name="plugins">
+    /// Plugins registered right away, as with <see cref="RegisterPlugin"/>: the <see cref="IServiceDiscoveryPlugin"/>
+    /// services of the container (added with <c>AddAutoDiscoveryInfrastructure(o =&gt; o.AddPlugin...)</c> or
+    /// <c>AddServiceDiscoveryPlugin&lt;T&gt;()</c>). A plugin without a name, or a second plugin with the same name,
+    /// throws, exactly as <see cref="RegisterPlugin"/> does.
+    /// </param>
     public PluginCoordinator(IPerformanceMetricsCollector metricsCollector, ILogger<PluginCoordinator> logger,
-        TimeProvider? timeProvider = null, IMeterFactory? meterFactory = null)
+        TimeProvider? timeProvider = null, IMeterFactory? meterFactory = null, IEnumerable<IServiceDiscoveryPlugin>? plugins = null)
     {
         _metricsCollector = metricsCollector ?? throw new ArgumentNullException(nameof(metricsCollector));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _timeProvider = timeProvider ?? TimeProvider.System;
         _instruments = AutoServiceDiscoveryInstrumentation.For(meterFactory);
         _statisticsStartTime = _timeProvider.GetUtcNow();
+
+        if (plugins is null)
+            return;
+
+        foreach (var plugin in plugins)
+            RegisterPlugin(plugin);
     }
 
     /// <summary>

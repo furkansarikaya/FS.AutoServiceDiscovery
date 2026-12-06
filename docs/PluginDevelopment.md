@@ -114,7 +114,7 @@ Plugins log events 400-406 (starting, executing, discovered, error, validation m
 services.AddAutoDiscoveryInfrastructure();
 var provider = services.BuildServiceProvider();
 var coordinator = provider.GetRequiredService<IPluginCoordinator>();
-coordinator.RegisterPlugin(new HandlerSuffixPlugin());
+coordinator.RegisterPlugin(new HandlerSuffixPlugin()); // plugins added to the container are registered already
 var result = coordinator.ExecutePlugins([typeof(Program).Assembly], new AutoServiceOptions());
 Console.WriteLine($"{result.AllDiscoveredServices.Count} services, {coordinator.GetStatistics().SuccessRate}% success");
 ```
@@ -125,9 +125,12 @@ Console.WriteLine($"{result.AllDiscoveredServices.Count} services, {coordinator.
 - `ExecutePlugins` returns a `PluginExecutionResult` with a `PluginResult` per plugin (`ExecutionTime` always set,
   `ValidationResult`, `DiscoveredServices`). A plugin with no relevant assemblies counts as successful.
 - The constructor takes an optional `TimeProvider` and `IMeterFactory` (the container injects registered ones).
-- Plugins added with `AddAutoDiscoveryInfrastructure(o => o.AddPlugin<T>())` or `AddServiceDiscoveryPlugin<T>()` are
-  registered in the container as `IServiceDiscoveryPlugin`; nothing hands them to the coordinator, so call
-  `RegisterPlugin` yourself (for example `foreach (var plugin in provider.GetServices<IServiceDiscoveryPlugin>())`).
+- Plugins added with `AddAutoDiscoveryInfrastructure(o => o.AddPlugin<T>() / o.AddPlugin(instance))` or
+  `services.AddServiceDiscoveryPlugin<T>()` are registered in the container as `IServiceDiscoveryPlugin` and the
+  container hands them to the coordinator's optional `IEnumerable<IServiceDiscoveryPlugin>` constructor parameter, so
+  `IPluginCoordinator` and `IOptimizedDiscoveryService` run them without a `RegisterPlugin` call. The constructor
+  registers them exactly like `RegisterPlugin`: a plugin without a name, or two plugins with the same name, throw when
+  the coordinator is created (resolved from the container).
 
 ## Testing a plugin
 
