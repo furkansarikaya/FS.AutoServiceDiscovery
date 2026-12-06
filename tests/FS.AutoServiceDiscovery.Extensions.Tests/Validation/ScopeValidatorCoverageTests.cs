@@ -126,6 +126,23 @@ public sealed class ScopeValidatorCoverageTests
         Assert.Empty(result.Warnings);
     }
 
+    [Fact]
+    public void Enumerable_of_transients_is_a_warning_and_of_nothing_is_fine()
+    {
+        var services = new ServiceCollection();
+        services.AddTransient<IFormatter, Formatter>();
+        services.AddSingleton<FormatterSet>();
+
+        var warning = Assert.Single(ScopeValidator.ValidateScopes(services).Warnings);
+        Assert.Equal(typeof(IFormatter), warning.DependencyType);
+
+        var empty = new ServiceCollection();
+        empty.AddSingleton<FormatterSet>();
+        var result = ScopeValidator.ValidateScopes(empty);
+        Assert.True(result.IsValid);
+        Assert.Empty(result.Warnings);
+    }
+
     public sealed class TenantReportCache([FromKeyedServices("tenant")] IRequestContext context)
     {
         public IRequestContext Context => context;
