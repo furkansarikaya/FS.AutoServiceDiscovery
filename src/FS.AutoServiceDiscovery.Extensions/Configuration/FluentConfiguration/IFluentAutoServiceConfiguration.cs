@@ -3,6 +3,7 @@ using FS.AutoServiceDiscovery.Extensions.Architecture;
 using FS.AutoServiceDiscovery.Extensions.Architecture.Conventions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace FS.AutoServiceDiscovery.Extensions.Configuration.FluentConfiguration;
 
@@ -215,6 +216,13 @@ public interface IFluentAutoServiceConfiguration
     /// </param>
     /// <returns>The configuration instance for method chaining.</returns>
     IFluentAutoServiceConfiguration WithLogging(bool enabled = true);
+
+    /// <summary>
+    /// Sets the logger factory discovery logs to (<see cref="AutoServiceOptions.LoggerFactory"/>).
+    /// </summary>
+    /// <param name="loggerFactory">The logger factory to use.</param>
+    /// <returns>The configuration instance for method chaining.</returns>
+    IFluentAutoServiceConfiguration WithLoggerFactory(ILoggerFactory loggerFactory);
 
     /// <summary>
     /// Configures the discovery process for test environments.

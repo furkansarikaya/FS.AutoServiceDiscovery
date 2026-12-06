@@ -298,10 +298,12 @@ internal static class DiscoveryEngine
         if (!options.EnableLogging)
             return NullLogger.Instance;
 
-        var descriptor = services.LastOrDefault(d => d.ServiceType == typeof(ILoggerFactory) && !d.IsKeyedService);
-        return descriptor?.ImplementationInstance is ILoggerFactory factory
-            ? factory.CreateLogger(category)
-            : NullLogger.Instance;
+        // 1. The factory given in the options. 2. An ILoggerFactory instance already in the collection (a factory
+        // registered by type is not built: that would need a service provider during registration). 3. Nothing.
+        var factory = options.LoggerFactory
+                      ?? services.LastOrDefault(d => d.ServiceType == typeof(ILoggerFactory) && !d.IsKeyedService)
+                          ?.ImplementationInstance as ILoggerFactory;
+        return factory?.CreateLogger(category) ?? NullLogger.Instance;
     }
 
     private static void Skipped(string reason) =>

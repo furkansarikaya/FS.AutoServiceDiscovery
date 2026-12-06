@@ -1,6 +1,7 @@
 using FS.AutoServiceDiscovery.Extensions.Caching;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace FS.AutoServiceDiscovery.Extensions.Configuration;
 
@@ -40,11 +41,20 @@ public class AutoServiceOptions
     public bool IsTestEnvironment { get; set; } = false;
     
     /// <summary>
-    /// Gets or sets whether discovery writes log messages (to the <c>ILoggerFactory</c> instance registered in the
-    /// service collection). When false, nothing is logged. Default is true.
+    /// Gets or sets whether discovery writes log messages (to <see cref="LoggerFactory"/>, or else to an
+    /// <see cref="ILoggerFactory"/> instance registered in the service collection). When false, nothing is logged.
+    /// Default is true.
     /// </summary>
     public bool EnableLogging { get; set; } = true;
     
+    /// <summary>
+    /// Gets or sets the logger factory discovery logs to. When null, an <see cref="ILoggerFactory"/> instance
+    /// registered in the service collection (e.g. <c>services.AddSingleton&lt;ILoggerFactory&gt;(factory)</c>) is used;
+    /// a factory registered by type, as <c>AddLogging()</c> does, cannot be used before the container is built, so
+    /// discovery then does not log. Ignored when <see cref="EnableLogging"/> is false.
+    /// </summary>
+    public ILoggerFactory? LoggerFactory { get; set; }
+
     /// <summary>
     /// Gets or sets the configuration instance used for conditional service registration.
     /// Required for services that use <see cref="Attributes.ConditionalServiceAttribute"/>.

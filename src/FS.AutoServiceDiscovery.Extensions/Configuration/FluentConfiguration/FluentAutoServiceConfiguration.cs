@@ -3,6 +3,7 @@ using FS.AutoServiceDiscovery.Extensions.Architecture;
 using FS.AutoServiceDiscovery.Extensions.Architecture.Conventions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace FS.AutoServiceDiscovery.Extensions.Configuration.FluentConfiguration;
 
@@ -37,6 +38,7 @@ public class FluentAutoServiceConfiguration : IFluentAutoServiceConfiguration
     private ServiceLifetime? _defaultLifetime;
     private bool _performanceOptimizations = true;
     private bool _enableLogging = true;
+    private ILoggerFactory? _loggerFactory;
     private bool _isTestEnvironment;
     private IConfiguration? _configuration;
 
@@ -403,6 +405,17 @@ public class FluentAutoServiceConfiguration : IFluentAutoServiceConfiguration
     }
 
     /// <summary>
+    /// Sets the logger factory discovery logs to (<see cref="AutoServiceOptions.LoggerFactory"/>).
+    /// </summary>
+    /// <param name="loggerFactory">The logger factory to use.</param>
+    /// <returns>The configuration instance for method chaining.</returns>
+    public IFluentAutoServiceConfiguration WithLoggerFactory(ILoggerFactory loggerFactory)
+    {
+        _loggerFactory = loggerFactory ?? throw new ArgumentNullException(nameof(loggerFactory));
+        return this;
+    }
+
+    /// <summary>
     /// Configures the discovery process for test environments.
     /// This method applies test-specific settings such as excluding services marked with
     /// IgnoreInTests and optimizing for test execution speed over caching.
@@ -479,6 +492,7 @@ public class FluentAutoServiceConfiguration : IFluentAutoServiceConfiguration
             Profile = activeProfile,
             IsTestEnvironment = _isTestEnvironment,
             EnableLogging = _enableLogging,
+            LoggerFactory = _loggerFactory,
             Configuration = _configuration,
             EnablePerformanceOptimizations = _performanceOptimizations,
             EnableParallelProcessing = _performanceOptimizations,

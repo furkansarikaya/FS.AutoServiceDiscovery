@@ -8,6 +8,7 @@ using FS.AutoServiceDiscovery.Extensions.Configuration.FluentConfiguration;
 using FS.AutoServiceDiscovery.Extensions.Discovery;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace FS.AutoServiceDiscovery.Extensions.DependencyInjection;
 
@@ -506,6 +507,17 @@ public class FluentAutoServiceConfigurationBuilder
     public FluentAutoServiceConfigurationBuilder WithLogging(bool enabled = true)
     {
         _configuration.WithLogging(enabled);
+        return this;
+    }
+
+    /// <summary>
+    /// Sets the logger factory discovery logs to (<see cref="AutoServiceOptions.LoggerFactory"/>).
+    /// </summary>
+    /// <param name="loggerFactory">The logger factory to use.</param>
+    /// <returns>This builder instance for method chaining.</returns>
+    public FluentAutoServiceConfigurationBuilder WithLoggerFactory(ILoggerFactory loggerFactory)
+    {
+        _configuration.WithLoggerFactory(loggerFactory);
         return this;
     }
 
