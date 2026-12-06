@@ -59,6 +59,16 @@
         <InternalsVisibleTo Include="FS.AutoServiceDiscovery.Extensions.Tests" />
     </ItemGroup>
 
+    <!-- Source generator and analyzer: built before the library and shipped in analyzers/dotnet/cs. Build-time only:
+         no runtime reference, no package dependency (ReferenceOutputAssembly=false, PrivateAssets=all). -->
+    <ItemGroup>
+        <ProjectReference Include="..\FS.AutoServiceDiscovery.Extensions.Generators\FS.AutoServiceDiscovery.Extensions.Generators.csproj"
+                          ReferenceOutputAssembly="false" PrivateAssets="all" />
+        <None Include="..\FS.AutoServiceDiscovery.Extensions.Generators\bin\$(Configuration)\netstandard2.0\FS.AutoServiceDiscovery.Extensions.Generators.dll"
+              Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
+        <None Update="buildTransitive\FS.AutoServiceDiscovery.Extensions.props" Pack="true" PackagePath="buildTransitive/$(PackageId).props" />
+    </ItemGroup>
+
     <!-- Include README in package -->
     <ItemGroup>
         <None Include="..\..\README.md" Pack="true" PackagePath="\"/>
