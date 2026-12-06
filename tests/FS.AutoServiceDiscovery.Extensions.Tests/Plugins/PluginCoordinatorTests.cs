@@ -266,4 +266,85 @@ public sealed class PluginCoordinatorTests
         Assert.Null(info.LastExecutionTime);
         Assert.Null(info.Version);
     }
+
+    // ── Ordering, results and statistics ──
+
+    [Fact]
+    public void Plugins_with_equal_priority_run_in_name_order()
+    {
+        var order = new List<string>();
+        foreach (var name in new[] { "delta", "charlie", "alpha", "echo", "bravo" })
+            _coordinator.RegisterPlugin(new TestPlugin(name, 5) { Discover = (_, _) => { order.Add(name); return []; } });
+        _coordinator.RegisterPlugin(new TestPlugin("zulu", 1) { Discover = (_, _) => { order.Add("zulu"); return []; } });
+
+        var result = _coordinator.ExecutePlugins([Fixture.Basic], new AutoServiceOptions());
+
+        Assert.Equal(["zulu", "alpha", "bravo", "charlie", "delta", "echo"], order);
+        Assert.Equal(order, result.PluginResults.OrderBy(r => r.ExecutionOrder).Select(r => r.PluginName));
+    }
+
+    [Fact]
+    public void Plugin_without_relevant_assemblies_is_successful()
+    {
+        _coordinator.RegisterPlugin(new TestPlugin("picky") { CanProcess = _ => false });
+
+        var result = _coordinator.ExecutePlugins([Fixture.Basic], new AutoServiceOptions());
+
+        var pluginResult = Assert.Single(result.PluginResults);
+        Assert.True(pluginResult.IsSuccessful);
+        Assert.True(result.IsSuccessful);
+        Assert.Equal(0, result.Statistics.FailedPlugins);
+    }
+
+    [Fact]
+    public void Every_plugin_result_has_an_execution_time()
+    {
+        _coordinator.RegisterPlugin(new TestPlugin("ok") { Discover = (_, _) => [TestPlugin.Info<IPluginService, PluginServiceA>()] });
+        _coordinator.RegisterPlugin(new TestPlugin("picky") { CanProcess = _ => false });
+        _coordinator.RegisterPlugin(new TestPlugin("broken") { Discover = (_, _) => throw new InvalidOperationException("boom") });
+        _coordinator.RegisterPlugin(new TestPlugin("invalid") { Validate = (_, _) => PluginValidationResult.Failure("no") });
+
+        var result = _coordinator.ExecutePlugins([Fixture.Basic], new AutoServiceOptions());
+
+        Assert.Equal(4, result.PluginResults.Count);
+        Assert.All(result.PluginResults, r => Assert.NotNull(r.ExecutionTime));
+    }
+
+    [Fact]
+    public void Statistics_are_exact_under_concurrent_execution()
+    {
+        _coordinator.RegisterPlugin(new PluginDiscoveryTests.StaticPlugin());
+        const int executions = 2_000;
+
+        Parallel.For(0, executions, new ParallelOptions { MaxDegreeOfParallelism = 8 },
+            _ => _coordinator.ExecutePlugins([Fixture.Basic], new AutoServiceOptions { EnableLogging = false }));
+
+        var statistics = _coordinator.GetStatistics();
+        Assert.Equal(executions, statistics.TotalExecutions);
+        Assert.Equal(executions, statistics.SuccessfulExecutions);
+        Assert.Equal(executions, statistics.TotalPluginsExecuted);
+        Assert.Equal(executions, statistics.TotalServicesDiscovered);
+    }
+
+    [Fact]
+    public void Concurrent_registration_of_the_same_name_lets_exactly_one_win()
+    {
+        var failures = 0;
+
+        Parallel.For(0, 64, new ParallelOptions { MaxDegreeOfParallelism = 8 }, i =>
+        {
+            try
+            {
+                _coordinator.RegisterPlugin(new TestPlugin("same", i));
+            }
+            catch (InvalidOperationException)
+            {
+                Interlocked.Increment(ref failures);
+            }
+        });
+
+        Assert.Equal(63, failures);
+        Assert.Single(_coordinator.GetRegisteredPlugins());
+        Assert.Equal(1, _coordinator.GetStatistics().RegisteredPluginsCount);
+    }
 }

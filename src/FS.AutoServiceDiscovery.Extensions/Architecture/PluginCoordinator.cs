@@ -32,7 +32,11 @@ public class PluginCoordinator : IPluginCoordinator
     private readonly ConcurrentDictionary<string, IServiceDiscoveryPlugin> _registeredPlugins = new();
     private readonly IPerformanceMetricsCollector _metricsCollector;
     private readonly ILogger<PluginCoordinator> _logger;
-    private readonly PluginCoordinatorStatistics _statistics = new();
+    private readonly DateTime _statisticsStartTime = DateTime.UtcNow;
+    private long _totalExecutions;
+    private long _successfulExecutions;
+    private long _totalPluginsExecuted;
+    private long _totalServicesDiscovered;
 
     /// <summary>
     /// Initializes a new instance of the plugin coordinator with the specified metrics collector.
@@ -75,7 +79,10 @@ public class PluginCoordinator : IPluginCoordinator
         var assemblyList = assemblies.ToList();
         
         // Get ordered plugins for execution
-        var orderedPlugins = _registeredPlugins.Values.OrderBy(p => p.Priority).ToList();
+        var orderedPlugins = _registeredPlugins.Values
+            .OrderBy(p => p.Priority)
+            .ThenBy(p => p.Name, StringComparer.Ordinal)
+            .ToList();
         
         if (options.EnableLogging)
         {
@@ -110,6 +117,8 @@ public class PluginCoordinator : IPluginCoordinator
                         _logger.LogDebug("Plugin {PluginName} has no relevant assemblies to process", plugin.Name);
                     }
                     pluginResult.ValidationResult = PluginValidationResult.Success();
+                    pluginResult.IsSuccessful = true;
+                    pluginResult.ExecutionTime = pluginStopwatch.Elapsed;
                     result.PluginResults.Add(pluginResult);
                     continue;
                 }
@@ -181,6 +190,7 @@ public class PluginCoordinator : IPluginCoordinator
                     pluginResult.ValidationResult);
             }
 
+            pluginResult.ExecutionTime = pluginStopwatch.Elapsed;
             result.PluginResults.Add(pluginResult);
         }
 
@@ -190,13 +200,13 @@ public class PluginCoordinator : IPluginCoordinator
         result.IsSuccessful = !result.HasErrors;
 
         // Update coordinator statistics
-        _statistics.TotalExecutions++;
+        Interlocked.Increment(ref _totalExecutions);
         if (result.IsSuccessful)
         {
-            _statistics.SuccessfulExecutions++;
+            Interlocked.Increment(ref _successfulExecutions);
         }
-        _statistics.TotalPluginsExecuted += orderedPlugins.Count;
-        _statistics.TotalServicesDiscovered += result.AllDiscoveredServices.Count;
+        Interlocked.Add(ref _totalPluginsExecuted, orderedPlugins.Count);
+        Interlocked.Add(ref _totalServicesDiscovered, result.AllDiscoveredServices.Count);
 
         if (options.EnableLogging)
         {
@@ -222,11 +232,8 @@ public class PluginCoordinator : IPluginCoordinator
         if (string.IsNullOrWhiteSpace(plugin.Name))
             throw new ArgumentException("Plugin must have a valid name", nameof(plugin));
 
-        if (_registeredPlugins.ContainsKey(plugin.Name))
+        if (!_registeredPlugins.TryAdd(plugin.Name, plugin))
             throw new InvalidOperationException($"A plugin with name '{plugin.Name}' is already registered");
-
-        _registeredPlugins.TryAdd(plugin.Name, plugin);
-        _statistics.RegisteredPluginsCount = _registeredPlugins.Count;
     }
 
     /// <summary>
@@ -237,12 +244,7 @@ public class PluginCoordinator : IPluginCoordinator
         if (string.IsNullOrWhiteSpace(pluginName))
             return false;
 
-        var removed = _registeredPlugins.TryRemove(pluginName, out _);
-        if (removed)
-        {
-            _statistics.RegisteredPluginsCount = _registeredPlugins.Count;
-        }
-        return removed;
+        return _registeredPlugins.TryRemove(pluginName, out _);
     }
 
     /// <summary>
@@ -266,11 +268,12 @@ public class PluginCoordinator : IPluginCoordinator
     {
         return new PluginCoordinatorStatistics
         {
-            RegisteredPluginsCount = _statistics.RegisteredPluginsCount,
-            TotalExecutions = _statistics.TotalExecutions,
-            SuccessfulExecutions = _statistics.SuccessfulExecutions,
-            TotalPluginsExecuted = _statistics.TotalPluginsExecuted,
-            TotalServicesDiscovered = _statistics.TotalServicesDiscovered
+            RegisteredPluginsCount = _registeredPlugins.Count,
+            TotalExecutions = Interlocked.Read(ref _totalExecutions),
+            SuccessfulExecutions = Interlocked.Read(ref _successfulExecutions),
+            TotalPluginsExecuted = Interlocked.Read(ref _totalPluginsExecuted),
+            TotalServicesDiscovered = Interlocked.Read(ref _totalServicesDiscovered),
+            StatisticsStartTime = _statisticsStartTime
         };
     }
 }
