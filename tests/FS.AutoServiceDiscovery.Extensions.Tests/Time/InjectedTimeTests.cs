@@ -34,11 +34,11 @@ public sealed class InjectedTimeTests
         var clock = TestClock.Create();
         var logs = new CapturingLoggerFactory();
 
-        new ServiceCollection().AddAutoServicesWithCustomOptimizations(new ClockAdvancingCache(clock, Step), o =>
+        new ServiceCollection().AddAutoServicesWithCustomOptimizations(new ClockAdvancingCache(clock, Step), Discover.ReflectionScan(o =>
         {
             o.LoggerFactory = logs;
             o.TimeProvider = clock;
-        }, Fixture.Basic);
+        }), Fixture.Basic);
 
         Assert.Contains(logs.MessagesAt(LogLevel.Information), m => m.StartsWith("Service discovery completed in 250.0ms", StringComparison.Ordinal));
     }
@@ -155,7 +155,7 @@ public sealed class InjectedTimeTests
                 NullLogger<PluginCoordinator>.Instance), new NamingConventionResolver([]), new NoOpPerformanceMetricsCollector(),
             NullLogger<OptimizedDiscoveryService>.Instance, clock);
 
-        var result = await sut.DiscoverServicesAsync([Fixture.Basic], new AutoServiceOptions { TimeProvider = clock });
+        var result = await sut.DiscoverServicesAsync([Fixture.Basic], new AutoServiceOptions { TimeProvider = clock, UseGeneratedManifests = false });
 
         Assert.True(result.IsSuccessful);
         Assert.Equal(TestClock.Start.UtcDateTime, result.StartTime);

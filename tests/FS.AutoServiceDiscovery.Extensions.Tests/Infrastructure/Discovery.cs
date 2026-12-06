@@ -11,16 +11,17 @@ using Xunit.v3;
 namespace FS.AutoServiceDiscovery.Extensions.Tests.Infrastructure;
 
 /// <summary>
-/// The two ways one discovery pipeline gets its candidate types: scanning the assembly every time
-/// (<c>EnablePerformanceOptimizations = false</c>) or through the assembly scan cache (the default). They used to be
-/// two separate implementations; tests that run over both pin that the cache never changes what is registered.
+/// The two ways one discovery pipeline gets its candidate types: from the fixture assembly's generated manifest (no
+/// scan cache), or by a reflection scan through the process-wide assembly scan cache (a manifest bypasses the cache,
+/// so this path turns manifests off). Tests that run over both pin that neither the manifest nor the cache changes
+/// what is registered.
 /// </summary>
 public enum DiscoveryPath
 {
-    /// <summary>No scan cache.</summary>
+    /// <summary>Generated manifest, no scan cache (<c>EnablePerformanceOptimizations = false</c>).</summary>
     Standard,
 
-    /// <summary>Through the process-wide default scan cache.</summary>
+    /// <summary>Reflection scan through the process-wide default scan cache.</summary>
     Optimized
 }
 
@@ -57,8 +58,19 @@ public static class Discover
         {
             configure?.Invoke(options);
             options.EnablePerformanceOptimizations = path == DiscoveryPath.Optimized;
+            options.UseGeneratedManifests = path == DiscoveryPath.Standard;
         }, assembly);
     }
+
+    /// <summary>
+    /// Options for a reflection scan: fixture assemblies carry a generated manifest, which bypasses the scan cache;
+    /// tests about the scan cache or the reflection scan itself turn it off.
+    /// </summary>
+    public static Action<AutoServiceOptions> ReflectionScan(Action<AutoServiceOptions>? configure = null) => options =>
+    {
+        options.UseGeneratedManifests = false;
+        configure?.Invoke(options);
+    };
 
     public static ServiceCollection Scan(DiscoveryPath path, Assembly assembly, Action<AutoServiceOptions>? configure = null)
     {

@@ -57,6 +57,14 @@ internal static partial class Log
         Message = "Assembly '{AssemblyName}' has type loading issues. Some types may be skipped.")]
     public static partial void TypeLoadIssues(ILogger logger, string? assemblyName);
 
+    [LoggerMessage(EventId = 203, Level = LogLevel.Debug,
+        Message = "Read {AssemblyName} from its generated manifest in {Duration:F1}ms, found {Count} candidate types")]
+    public static partial void ScannedFromManifest(ILogger logger, string assemblyName, double duration, int count);
+
+    [LoggerMessage(EventId = 204, Level = LogLevel.Warning,
+        Message = "The generated manifest of {AssemblyName} could not be read. Scanning the assembly by reflection.")]
+    public static partial void ManifestFailed(ILogger logger, Exception exception, string assemblyName);
+
     // ── 3xx registration and decorators ──
 
     [LoggerMessage(EventId = 300, Level = LogLevel.Debug, Message = "Registered: {ServiceType} -> {ImplementationType} ({Lifetime}, Order: {Order})")]

@@ -38,7 +38,8 @@ public sealed record AppliedDecorator(Type ServiceType, Type DecoratorType, int 
 
 /// <summary>An assembly discovery scanned.</summary>
 /// <param name="Assembly">The assembly.</param>
-/// <param name="CacheResult">How the assembly scan cache was used.</param>
+/// <param name="CacheResult">How the assembly scan cache was used, or <see cref="ScanCacheResult.Generated"/> when the
+/// candidates came from the assembly's generated manifest.</param>
 /// <param name="Duration">How long the scan took, cache lookup included.</param>
 public sealed record ScannedAssembly(System.Reflection.Assembly Assembly, ScanCacheResult CacheResult, TimeSpan Duration)
 {

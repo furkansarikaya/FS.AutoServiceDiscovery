@@ -60,6 +60,30 @@ public sealed class ConditionTypeTests
     }
 
     [Fact]
+    public void Generic_form_creates_its_condition_once_with_new()
+    {
+        var attribute = new ConditionalServiceAttribute<CountingCondition>();
+        var context = new ConditionalContext(null, "Production");
+        var before = CountingCondition.Instances;
+
+        attribute.EvaluateCondition(context);
+        attribute.EvaluateCondition(context);
+
+        Assert.Equal(before + 1, CountingCondition.Instances);
+    }
+
+    [Fact]
+    public void Generic_form_reports_a_throwing_constructor_with_its_own_exception()
+    {
+        var attribute = new ConditionalServiceAttribute<ThrowingConstructorCondition>();
+
+        var ex = Assert.Throws<InvalidOperationException>(() => attribute.EvaluateCondition(new ConditionalContext(null, "Production")));
+
+        Assert.Equal($"The constructor of condition type '{typeof(ThrowingConstructorCondition).FullName}' threw: not configured", ex.Message);
+        Assert.Equal("not configured", Assert.IsType<InvalidOperationException>(ex.InnerException).Message);
+    }
+
+    [Fact]
     public void Constructor_rejects_null_type()
     {
         Assert.Throws<ArgumentNullException>(() => new ConditionalServiceAttribute((Type)null!));

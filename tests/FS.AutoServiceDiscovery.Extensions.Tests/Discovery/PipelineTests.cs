@@ -93,8 +93,8 @@ public sealed class PipelineTests
     {
         var cache = new MemoryAssemblyScanCache();
 
-        var first = new ServiceCollection().AddAutoServices(o => o.CustomCache = cache, Fixture.Basic);
-        var second = new ServiceCollection().AddAutoServices(o => o.CustomCache = cache, Fixture.Basic);
+        var first = new ServiceCollection().AddAutoServices(Discover.ReflectionScan(o => o.CustomCache = cache), Fixture.Basic);
+        var second = new ServiceCollection().AddAutoServices(Discover.ReflectionScan(o => o.CustomCache = cache), Fixture.Basic);
 
         var statistics = cache.GetStatistics();
         Assert.Equal((2L, 1L, 1L), (statistics.TotalRequests, statistics.CacheHits, statistics.CacheMisses));
@@ -107,7 +107,7 @@ public sealed class PipelineTests
         var cache = new MemoryAssemblyScanCache();
         cache.CacheResults(Fixture.Basic, [typeof(PlainHelper), typeof(string), typeof(SingletonClock)]);
 
-        var services = new ServiceCollection().AddAutoServices(o => o.CustomCache = cache, Fixture.Basic);
+        var services = new ServiceCollection().AddAutoServices(Discover.ReflectionScan(o => o.CustomCache = cache), Fixture.Basic);
 
         Assert.Equal(typeof(ISingletonClock), Assert.Single(services).ServiceType);
     }

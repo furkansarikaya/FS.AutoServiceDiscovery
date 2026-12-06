@@ -8,7 +8,8 @@ Usage:
       [--summary $GITHUB_STEP_SUMMARY]
 
 Gates:
-  --min-line / --min-branch   whole-project floor for src/FS.AutoServiceDiscovery.Extensions.
+  --min-line / --min-branch   whole-project floor for src/FS.AutoServiceDiscovery.Extensions and
+                              src/FS.AutoServiceDiscovery.Extensions.Generators.
   --diff-base / --min-diff-line
       "patch coverage": share of coverable lines changed since the merge base with --diff-base that are covered.
       Only lines the coverage tool considers executable count; comments, blank lines and deleted lines do not.
@@ -20,7 +21,8 @@ import sys
 import xml.etree.ElementTree as ET
 from collections import defaultdict
 
-SOURCE_ROOT = "src/FS.AutoServiceDiscovery.Extensions/"
+# Prefix of every covered project directory: the library and its source generator (…Extensions.Generators/).
+SOURCE_ROOT = "src/FS.AutoServiceDiscovery.Extensions"
 
 
 def load_report(path: str) -> dict[str, dict[int, list[int]]]:
@@ -49,7 +51,7 @@ def load_report(path: str) -> dict[str, dict[int, list[int]]]:
 
 
 def changed_lines(base: str) -> dict[str, set[int]]:
-    """Lines added or modified since the merge base with `base`, for C# files under src/FS.AutoServiceDiscovery.Extensions."""
+    """Lines added or modified since the merge base with `base`, for C# files under the SOURCE_ROOT projects."""
     diff = subprocess.run(
         ["git", "diff", "--unified=0", "--no-color", f"{base}...HEAD", "--", f"{SOURCE_ROOT}*.cs"],
         check=True, capture_output=True, text=True).stdout

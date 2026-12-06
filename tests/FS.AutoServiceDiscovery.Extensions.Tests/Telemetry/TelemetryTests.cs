@@ -59,11 +59,11 @@ public sealed class TelemetryTests
         using var capture = new TelemetryCapture();
         var clock = TestClock.Create();
 
-        var services = Register(capture, o =>
+        var services = Register(capture, Discover.ReflectionScan(o =>
         {
             o.TimeProvider = clock;
             o.CustomCache = new ClockAdvancingCache(clock, ScanTime);
-        }, Fixture.Basic);
+        }), Fixture.Basic);
 
         var discover = capture.Span("discover");
         Assert.Equal(ActivityKind.Internal, discover.Kind);
@@ -104,19 +104,21 @@ public sealed class TelemetryTests
     }
 
     [Fact]
-    public void Cache_hits_and_disabled_caches_are_tagged()
+    public void Cache_hits_disabled_caches_and_generated_manifests_are_tagged()
     {
         using var capture = new TelemetryCapture();
         var cache = new MemoryAssemblyScanCache();
 
+        Register(capture, Discover.ReflectionScan(o => o.CustomCache = cache), Fixture.Basic);
+        Register(capture, Discover.ReflectionScan(o => o.CustomCache = cache), Fixture.Basic);
+        Register(capture, Discover.ReflectionScan(o => o.EnablePerformanceOptimizations = false), Fixture.Basic);
         Register(capture, o => o.CustomCache = cache, Fixture.Basic);
-        Register(capture, o => o.CustomCache = cache, Fixture.Basic);
-        Register(capture, o => o.EnablePerformanceOptimizations = false, Fixture.Basic);
 
-        Assert.Equal(["miss", "hit", "disabled"],
+        Assert.Equal(["miss", "hit", "disabled", "generated"],
             capture.MeasurementsOf(ScanDuration).Select(m => m.Tags[P + "cache.result"]));
+        // The manifest is read without consulting the cache: no lookup is counted for it.
         Assert.Equal(["miss", "hit"], capture.MeasurementsOf(CacheLookups).Select(m => m.Tags[P + "cache.result"]));
-        Assert.Equal(["miss", "hit", "disabled"],
+        Assert.Equal(["miss", "hit", "disabled", "generated"],
             capture.Activities.Where(a => a.DisplayName.StartsWith("scan ", StringComparison.Ordinal)).Select(a => Tag(a, P + "cache.result")));
     }
 

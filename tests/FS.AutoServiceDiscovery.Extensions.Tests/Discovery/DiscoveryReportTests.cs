@@ -272,11 +272,11 @@ public sealed class DiscoveryReportTests
         var clock = TestClock.Create();
         var cache = new ClockAdvancingCache(clock, TimeSpan.FromMilliseconds(250));
 
-        var report = Report(Fixture.Basic, o =>
+        var report = Report(Fixture.Basic, Discover.ReflectionScan(o =>
         {
             o.TimeProvider = clock;
             o.CustomCache = cache;
-        });
+        }));
 
         var scanned = Assert.Single(report.Assemblies);
         Assert.Equal(Fixture.Basic, scanned.Assembly);
@@ -287,17 +287,20 @@ public sealed class DiscoveryReportTests
     }
 
     [Fact]
-    public void Cache_result_is_hit_second_time_and_disabled_without_the_cache()
+    public void Cache_result_is_hit_second_time_disabled_without_the_cache_and_generated_with_a_manifest()
     {
         var cache = new MemoryAssemblyScanCache();
 
-        var first = Report(Fixture.Basic, o => o.CustomCache = cache);
-        var second = Report(Fixture.Basic, o => o.CustomCache = cache);
-        var disabled = Report(Fixture.Basic, o => o.EnablePerformanceOptimizations = false);
+        var first = Report(Fixture.Basic, Discover.ReflectionScan(o => o.CustomCache = cache));
+        var second = Report(Fixture.Basic, Discover.ReflectionScan(o => o.CustomCache = cache));
+        var disabled = Report(Fixture.Basic, Discover.ReflectionScan(o => o.EnablePerformanceOptimizations = false));
+        var generated = Report(Fixture.Basic, o => o.CustomCache = cache);
 
         Assert.Equal(ScanCacheResult.Miss, first.Assemblies[0].CacheResult);
         Assert.Equal(ScanCacheResult.Hit, second.Assemblies[0].CacheResult);
         Assert.Equal(ScanCacheResult.Disabled, disabled.Assemblies[0].CacheResult);
+        Assert.Equal(ScanCacheResult.Generated, generated.Assemblies[0].CacheResult);
+        Assert.Equal(2, cache.GetStatistics().TotalRequests);
     }
 
     [Fact]
@@ -403,7 +406,11 @@ public sealed class DiscoveryReportTests
         var clock = TestClock.Create();
 
         await sut.DiscoverServicesAsync([Fixture.Decorators],
-            new AutoServiceOptions { TimeProvider = clock, OnDiscoveryCompleted = reports.Add, CustomCache = new ClockAdvancingCache(clock, TimeSpan.FromMilliseconds(5)) });
+            new AutoServiceOptions
+            {
+                TimeProvider = clock, OnDiscoveryCompleted = reports.Add, CustomCache = new ClockAdvancingCache(clock, TimeSpan.FromMilliseconds(5)),
+                UseGeneratedManifests = false
+            });
 
         var report = Assert.Single(reports);
         Assert.Equal(DiscoveryOperation.Discover, report.Operation);
@@ -498,11 +505,11 @@ public sealed class DiscoveryReportTests
     {
         var clock = TestClock.Create();
 
-        var report = Report(Fixture.Basic, o =>
+        var report = Report(Fixture.Basic, Discover.ReflectionScan(o =>
         {
             o.TimeProvider = clock;
             o.CustomCache = new ClockAdvancingCache(clock, TimeSpan.FromMilliseconds(1234.5));
-        });
+        }));
 
         Assert.EndsWith("in 1234.5ms", report.ToString(), StringComparison.Ordinal);
     }

@@ -42,7 +42,7 @@ internal sealed class DiscoveryResult(AssemblyScan[] scans, List<DiscoveredServi
 
 /// <summary>
 /// The one discovery pipeline behind every public entry point:
-/// assemblies → candidate types (scan cache) → per-type metadata (cached per type) → filters (type filters, profile,
+/// assemblies → candidate types (generated manifest, or reflection through the scan cache) → per-type metadata (cached per type) → filters (type filters, profile,
 /// test environment, conditions) → service-type resolution → plugins → registration (keyed, TryAdd) → decorators →
 /// scope validation.
 /// </summary>
@@ -136,7 +136,7 @@ internal static class DiscoveryEngine
             return new DiscoveryResult([], [], []);
 
         var cache = options.EnablePerformanceOptimizations ? options.CustomCache ?? request.DefaultCache : null;
-        var scans = AssemblyScanner.Scan(request.Assemblies, cache, options.EnableParallelProcessing,
+        var scans = AssemblyScanner.Scan(request.Assemblies, cache, options.UseGeneratedManifests, options.EnableParallelProcessing,
             options.MaxDegreeOfParallelism, run);
 
         var services = new List<DiscoveredService>();
@@ -145,9 +145,8 @@ internal static class DiscoveryEngine
 
         foreach (var scan in scans)
         {
-            foreach (var type in scan.Candidates)
+            foreach (var metadata in scan.Candidates)
             {
-                var metadata = TypeMetadata.For(type);
                 if (metadata.Kind is null || !filter.Accepts(metadata))
                     continue;
 

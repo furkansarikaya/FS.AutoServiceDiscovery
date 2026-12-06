@@ -75,8 +75,8 @@ public sealed class OptimizedDiscoveryServiceTests
         var sut = provider.GetRequiredService<IOptimizedDiscoveryService>();
         var cache = provider.GetRequiredService<IAssemblyScanCache>();
 
-        var first = await sut.DiscoverServicesAsync([Fixture.Basic], new AutoServiceOptions());
-        var second = await sut.DiscoverServicesAsync([Fixture.Basic, Fixture.Generics], new AutoServiceOptions());
+        var first = await sut.DiscoverServicesAsync([Fixture.Basic], new AutoServiceOptions { UseGeneratedManifests = false });
+        var second = await sut.DiscoverServicesAsync([Fixture.Basic, Fixture.Generics], new AutoServiceOptions { UseGeneratedManifests = false });
 
         Assert.Equal([Fixture.Basic], first.ProcessedAssemblies);
         Assert.Empty(first.CachedAssemblies);
@@ -166,16 +166,18 @@ public sealed class OptimizedDiscoveryServiceTests
         var metrics = new PerformanceMetricsCollector(clock);
         var sut = Create(cache: new MemoryAssemblyScanCache(), metrics: metrics);
 
+        await sut.DiscoverServicesAsync([Fixture.Basic], new AutoServiceOptions { TimeProvider = clock, UseGeneratedManifests = false });
+        await sut.DiscoverServicesAsync([Fixture.Basic], new AutoServiceOptions { TimeProvider = clock, UseGeneratedManifests = false });
+        await sut.DiscoverServicesAsync([Fixture.Basic], new AutoServiceOptions { TimeProvider = clock, EnablePerformanceOptimizations = false, UseGeneratedManifests = false });
+        // A generated manifest is read without a cache lookup.
         await sut.DiscoverServicesAsync([Fixture.Basic], new AutoServiceOptions { TimeProvider = clock });
-        await sut.DiscoverServicesAsync([Fixture.Basic], new AutoServiceOptions { TimeProvider = clock });
-        await sut.DiscoverServicesAsync([Fixture.Basic], new AutoServiceOptions { TimeProvider = clock, EnablePerformanceOptimizations = false });
 
         var lookups = Assert.Single(sut.GetPerformanceStatistics().CacheMetrics);
         Assert.Equal(OptimizedDiscoveryService.CacheLookupOperation, lookups.OperationType);
         Assert.Equal(2, lookups.OperationCount);
         Assert.Equal(50, lookups.HitRate);
         Assert.Equal(0, lookups.AverageOperationTimeMs);
-        Assert.Equal(2, Assert.Single(sut.GetPerformanceStatistics().AssemblyMetrics).ScanCount); // the miss and the uncached scan
+        Assert.Equal(3, Assert.Single(sut.GetPerformanceStatistics().AssemblyMetrics).ScanCount); // the miss, the uncached scan and the manifest
     }
 
     [Fact]

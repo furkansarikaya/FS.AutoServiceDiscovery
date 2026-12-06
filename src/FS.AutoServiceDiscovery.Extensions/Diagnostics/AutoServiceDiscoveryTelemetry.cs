@@ -30,8 +30,8 @@ namespace FS.AutoServiceDiscovery.Extensions.Diagnostics;
 /// <c>fs.auto_service_discovery.outcome</c> and, on failure, <c>error.type</c> plus an <c>exception</c> event and
 /// status <c>Error</c>.</item>
 /// <item><c>scan {AssemblyName}</c>: child of <c>discover</c>, one per assembly. Tags:
-/// <c>fs.auto_service_discovery.assembly</c>, <c>fs.auto_service_discovery.cache.result</c>,
-/// <c>fs.auto_service_discovery.candidate_count</c> (types carrying a discovery attribute), and on failure
+/// <c>fs.auto_service_discovery.assembly</c>, <c>fs.auto_service_discovery.cache.result</c> (as for
+/// <c>assembly.scan.duration</c>), <c>fs.auto_service_discovery.candidate_count</c> (types carrying a discovery attribute), and on failure
 /// <c>error.type</c>, an <c>exception</c> event and status <c>Error</c>.</item>
 /// <item><c>plugin {PluginName}</c>: one per plugin execution, child of <c>discover</c> (of the current span when
 /// <c>IPluginCoordinator.ExecutePlugins</c> is called directly). Tags: <c>fs.auto_service_discovery.plugin.name</c>,
@@ -52,10 +52,12 @@ namespace FS.AutoServiceDiscovery.Extensions.Diagnostics;
 /// <item><c>fs.auto_service_discovery.discovery.duration</c> (histogram, <c>s</c>): operation, outcome, error.type.</item>
 /// <item><c>fs.auto_service_discovery.assembly.scan.duration</c> (histogram, <c>s</c>):
 /// <c>fs.auto_service_discovery.assembly</c>, <c>fs.auto_service_discovery.cache.result</c>
-/// (<c>hit</c>/<c>miss</c>/<c>disabled</c>); includes the cache lookup. Failed scans are recorded on their span
-/// only.</item>
+/// (<c>hit</c>/<c>miss</c>/<c>disabled</c>, or <c>generated</c> when the candidates came from the assembly's
+/// compile-time manifest: no reflection scan and no cache lookup); includes the cache lookup. Failed scans are
+/// recorded on their span only.</item>
 /// <item><c>fs.auto_service_discovery.cache.lookups</c> (counter, <c>{lookup}</c>):
-/// <c>fs.auto_service_discovery.cache.result</c> (<c>hit</c>/<c>miss</c>).</item>
+/// <c>fs.auto_service_discovery.cache.result</c> (<c>hit</c>/<c>miss</c>); assemblies read from a generated manifest
+/// do not consult the cache.</item>
 /// <item><c>fs.auto_service_discovery.services.registered</c> (counter, <c>{service}</c>): one per service type
 /// added to the collection; <c>fs.auto_service_discovery.service.lifetime</c>
 /// (<c>singleton</c>/<c>scoped</c>/<c>transient</c>), <c>fs.auto_service_discovery.service.keyed</c> and

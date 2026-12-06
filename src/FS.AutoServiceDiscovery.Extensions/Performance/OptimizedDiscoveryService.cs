@@ -94,7 +94,7 @@ public class OptimizedDiscoveryService : IOptimizedDiscoveryService
 
             foreach (var scan in discovery.Scans)
             {
-                if (scan.Cache != ScanCacheResult.Disabled)
+                if (scan.Cache is ScanCacheResult.Hit or ScanCacheResult.Miss)
                     _metricsCollector.RecordCacheOperation(CacheLookupOperation, scan.FromCache, scan.LookupDuration);
 
                 if (scan.FromCache)

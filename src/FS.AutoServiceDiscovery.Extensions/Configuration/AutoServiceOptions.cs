@@ -184,4 +184,11 @@ public class AutoServiceOptions
     /// registers nothing (attribute discovery and plugins alike).
     /// </summary>
     internal bool SkipDiscovery { get; set; }
+
+    /// <summary>
+    /// Whether an assembly's generated manifest (<see cref="SourceGeneration.GeneratedManifestRegistry"/>) replaces the
+    /// reflection scan. Always true outside tests; tests turn it off per run to compare both scans or to exercise the
+    /// scan cache, which a manifest bypasses.
+    /// </summary>
+    internal bool UseGeneratedManifests { get; set; } = true;
 }

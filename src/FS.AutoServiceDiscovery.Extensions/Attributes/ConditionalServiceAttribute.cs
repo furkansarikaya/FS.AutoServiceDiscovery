@@ -94,7 +94,8 @@ public class ConditionalServiceAttribute : Attribute
         return LazyInitializer.EnsureInitialized(ref _condition, CreateCondition).Evaluate(context);
     }
 
-    private IServiceCondition CreateCondition()
+    /// <summary>Creates the condition of <see cref="ConditionType"/>; the generic form overrides it with <c>new TCondition()</c>.</summary>
+    private protected virtual IServiceCondition CreateCondition()
     {
         var type = ConditionType!;
         if (!typeof(IServiceCondition).IsAssignableFrom(type) || !type.IsClass || type.IsAbstract)
