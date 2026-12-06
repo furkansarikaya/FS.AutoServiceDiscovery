@@ -132,7 +132,9 @@ public interface IFluentAutoServiceConfiguration
     /// </summary>
     /// <param name="namespaces">
     /// The namespaces to exclude. Types in these namespaces will not be registered.
-    /// Supports both exact matches and wildcard patterns (e.g., "MyApp.Internal.*").
+    /// Matching is case-insensitive. A name matches exactly that namespace; a trailing <c>*</c> (<c>"MyApp.Internal*"</c>
+    /// or <c>"MyApp.Internal.*"</c>) also matches its child namespaces (<c>MyApp.Internal.Jobs</c>) but not
+    /// <c>MyApp.InternalTools</c>. Null and blank entries are ignored.
     /// </param>
     /// <returns>The configuration instance for method chaining.</returns>
     IFluentAutoServiceConfiguration ExcludeNamespaces(params string[] namespaces);

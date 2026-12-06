@@ -269,28 +269,24 @@ public class FluentAutoServiceConfiguration : IFluentAutoServiceConfiguration
     public IFluentAutoServiceConfiguration ExcludeNamespaces(params string[] namespaces)
     {
         if (namespaces == null) throw new ArgumentNullException(nameof(namespaces));
-        
-        foreach (var ns in namespaces.Where(n => !string.IsNullOrWhiteSpace(n)))
-        {
-            if (!_excludedNamespaces.Contains(ns))
-            {
-                _excludedNamespaces.Add(ns);
-            }
-        }
 
-        // Convert namespace exclusions to type filters
         foreach (var ns in namespaces)
         {
-            var namespaceName = ns.EndsWith("*") ? ns[..^1] : ns;
-            var isWildcard = ns.EndsWith("*");
-            
-            ExcludeTypes(type => 
-                type.Namespace != null && (
-                    (isWildcard && type.Namespace.StartsWith(namespaceName, StringComparison.OrdinalIgnoreCase)) ||
-                    (!isWildcard && string.Equals(type.Namespace, namespaceName, StringComparison.OrdinalIgnoreCase))
-                ));
+            if (string.IsNullOrWhiteSpace(ns) || _excludedNamespaces.Contains(ns))
+                continue;
+
+            _excludedNamespaces.Add(ns);
+
+            // "Foo*" and "Foo.*" exclude "Foo" and "Foo.Anything", but not "FooBar".
+            var isWildcard = ns.EndsWith('*');
+            var namespaceName = isWildcard ? ns.TrimEnd('*').TrimEnd('.') : ns;
+            ExcludeTypes(type => type.Namespace is { } typeNamespace &&
+                                 (string.Equals(typeNamespace, namespaceName, StringComparison.OrdinalIgnoreCase) ||
+                                  (isWildcard && typeNamespace.Length > namespaceName.Length &&
+                                   typeNamespace[namespaceName.Length] == '.' &&
+                                   typeNamespace.StartsWith(namespaceName, StringComparison.OrdinalIgnoreCase))));
         }
-        
+
         return this;
     }
 
@@ -478,11 +474,9 @@ public class FluentAutoServiceConfiguration : IFluentAutoServiceConfiguration
     /// </returns>
     public AutoServiceOptions BuildOptions()
     {
-        // Run validation before building
-        ValidateConfiguration();
-
-        // Update context one final time
+        // Refresh the context first: validation rules and conditions must see every setting made so far.
         UpdateContext();
+        ValidateConfiguration();
 
         // Determine the active profile
         var activeProfile = _profileResolver?.Invoke(Context) ?? _profile;
@@ -567,7 +561,7 @@ public class FluentAutoServiceConfiguration : IFluentAutoServiceConfiguration
     /// the discovery system from working correctly.
     /// </summary>
     /// <returns>A validation result indicating whether the basic configuration is valid.</returns>
-    private ConfigurationValidationResult ValidateBasicConfiguration()
+    internal ConfigurationValidationResult ValidateBasicConfiguration()
     {
         var result = ConfigurationValidationResult.Success("Basic Configuration");
 
@@ -580,7 +574,7 @@ public class FluentAutoServiceConfiguration : IFluentAutoServiceConfiguration
         // Check for conflicting include/exclude filters
         if (_includeFilters.Count != 0 && _typeFilters.Count != 0)
         {
-            result.AddWarning("Both include and exclude type filters are specified. Include filters take precedence, so exclude filters may have no effect.");
+            result.AddWarning("Both include and exclude type filters are specified. A type must match an include filter and no exclude filter: types matching an exclude filter are excluded even if an include filter matches them.");
         }
 
         // Validate that assemblies can be loaded and accessed
