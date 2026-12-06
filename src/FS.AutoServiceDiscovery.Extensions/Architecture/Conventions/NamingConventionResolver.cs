@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 
 namespace FS.AutoServiceDiscovery.Extensions.Architecture.Conventions;
 
@@ -28,7 +29,9 @@ public class NamingConventionResolver : INamingConventionResolver
     private long _failedResolutions = 0;
 
     // Simple cache to avoid re-resolving the same types repeatedly
-    private readonly ConcurrentDictionary<string, Type?> _resolutionCache = new();
+    // Keyed by Type, not by name: same-named types from different assemblies or load contexts are different
+    // types. Weak keys, so caching never keeps a collectible assembly alive.
+    private readonly ConditionalWeakTable<Type, StrongBox<Type?>> _resolutionCache = new();
 
     /// <summary>
     /// Initializes a new instance of the naming convention resolver with the specified conventions.
@@ -78,9 +81,9 @@ public class NamingConventionResolver : INamingConventionResolver
         Interlocked.Increment(ref _totalResolutionAttempts);
 
         // Check cache first to avoid expensive re-computation
-        var cacheKey = implementationType.FullName ?? implementationType.Name;
-        if (_resolutionCache.TryGetValue(cacheKey, out var cachedResult))
+        if (_resolutionCache.TryGetValue(implementationType, out var cached))
         {
+            var cachedResult = cached.Value;
             if (cachedResult != null)
             {
                 Interlocked.Increment(ref _successfulResolutions);
@@ -138,14 +141,14 @@ public class NamingConventionResolver : INamingConventionResolver
                 Interlocked.Increment(ref metrics.SuccessfulResolutions);
                 Interlocked.Increment(ref _successfulResolutions);
 
-                _resolutionCache.TryAdd(cacheKey, resolvedType);
+                _resolutionCache.AddOrUpdate(implementationType, new StrongBox<Type?>(resolvedType));
                 return resolvedType;
             }
         }
 
         // No convention could resolve this type - cache the failure and update statistics
         Interlocked.Increment(ref _failedResolutions);
-        _resolutionCache.TryAdd(cacheKey, null);
+        _resolutionCache.AddOrUpdate(implementationType, new StrongBox<Type?>(null));
         return null;
     }
 
@@ -234,5 +237,5 @@ public class NamingConventionResolver : INamingConventionResolver
     /// <summary>
     /// Gets the current size of the resolution cache for memory monitoring purposes.
     /// </summary>
-    public int CacheSize => _resolutionCache.Count;
+    public int CacheSize => _resolutionCache.Count();
 }

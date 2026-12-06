@@ -185,4 +185,38 @@ public sealed class NamingConventionTests
             return result;
         }
     }
+
+    [Fact]
+    public void Resolution_cache_tells_apart_types_with_the_same_name()
+    {
+        var context = new System.Runtime.Loader.AssemblyLoadContext("resolver-cache", isCollectible: true);
+        try
+        {
+            var copy = context.LoadFromAssemblyPath(Fixture.Basic.Location).GetType(typeof(Fixtures.Basic.AmbiguousService).FullName!, throwOnError: true)!;
+            var resolver = new NamingConventionResolver([new FirstListedInterface()]);
+
+            var original = resolver.ResolveServiceType(typeof(Fixtures.Basic.AmbiguousService), typeof(Fixtures.Basic.AmbiguousService).GetInterfaces());
+            var fromCopy = resolver.ResolveServiceType(copy, copy.GetInterfaces());
+
+            Assert.Same(Fixture.Basic, original!.Assembly);
+            Assert.Same(copy.Assembly, fromCopy!.Assembly);
+            Assert.True(fromCopy.IsAssignableFrom(copy));
+        }
+        finally
+        {
+            context.Unload();
+        }
+    }
+
+    private sealed class FirstListedInterface : INamingConvention
+    {
+        public string Name => "first listed";
+
+        public int Priority => 1;
+
+        public bool CanApplyTo(Type implementationType) => true;
+
+        public Type? ResolveServiceType(Type implementationType, IEnumerable<Type> availableInterfaces) =>
+            availableInterfaces.OrderBy(i => i.Name, StringComparer.Ordinal).First();
+    }
 }
