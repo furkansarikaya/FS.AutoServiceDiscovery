@@ -56,6 +56,17 @@ public class AutoServiceOptions
     public ILoggerFactory? LoggerFactory { get; set; }
 
     /// <summary>
+    /// Gets or sets the clock discovery measures durations with (log messages, metrics and spans). Default is
+    /// <see cref="TimeProvider.System"/>; tests can pass a fake provider to get exact, repeatable durations.
+    /// </summary>
+    /// <exception cref="ArgumentNullException">The value is null.</exception>
+    public TimeProvider TimeProvider
+    {
+        get;
+        set => field = value ?? throw new ArgumentNullException(nameof(value));
+    } = TimeProvider.System;
+
+    /// <summary>
     /// Gets or sets the configuration instance used for conditional service registration.
     /// Required for services that use <see cref="Attributes.ConditionalServiceAttribute"/>.
     /// </summary>

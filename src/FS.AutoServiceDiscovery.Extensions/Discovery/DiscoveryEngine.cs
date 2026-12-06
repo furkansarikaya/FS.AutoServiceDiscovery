@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Reflection;
 using FS.AutoServiceDiscovery.Extensions.Architecture;
 using FS.AutoServiceDiscovery.Extensions.Architecture.Conventions;
@@ -64,7 +63,7 @@ internal static class DiscoveryEngine
         var options = request.Options;
 
         using var activity = AutoServiceDiscoveryMetrics.ActivitySource.StartActivity("ServiceDiscovery");
-        var start = Stopwatch.GetTimestamp();
+        var start = options.TimeProvider.GetTimestamp();
         activity?.SetTag("assembly.count", request.Assemblies.Count);
 
         var logger = CreateLogger(services, options, LoggerCategory);
@@ -96,7 +95,7 @@ internal static class DiscoveryEngine
         if (options.EnableScopeValidation)
             ValidateScopes(services, options, logger);
 
-        var elapsed = Stopwatch.GetElapsedTime(start);
+        var elapsed = options.TimeProvider.GetElapsedTime(start);
         AutoServiceDiscoveryMetrics.DiscoveryDuration.Record(elapsed.TotalMilliseconds);
         activity?.SetTag("services.registered", registered);
         logger.LogInformation(
@@ -119,7 +118,7 @@ internal static class DiscoveryEngine
 
         var cache = options.EnablePerformanceOptimizations ? options.CustomCache ?? request.DefaultCache : null;
         var scans = AssemblyScanner.Scan(request.Assemblies, cache, options.EnableParallelProcessing,
-            options.MaxDegreeOfParallelism, logger);
+            options.MaxDegreeOfParallelism, options.TimeProvider, logger);
 
         var services = new List<DiscoveredService>();
         var decorators = new List<DiscoveredDecorator>();
@@ -269,10 +268,10 @@ internal static class DiscoveryEngine
 
     private static void ValidateScopes(IServiceCollection services, AutoServiceOptions options, ILogger logger)
     {
-        var start = Stopwatch.GetTimestamp();
+        var start = options.TimeProvider.GetTimestamp();
         var result = ScopeValidator.ValidateScopes(services);
 
-        AutoServiceDiscoveryMetrics.ScopeValidationDuration.Record(Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+        AutoServiceDiscoveryMetrics.ScopeValidationDuration.Record(options.TimeProvider.GetElapsedTime(start).TotalMilliseconds);
         AutoServiceDiscoveryMetrics.ScopeViolations.Add(result.Violations.Count);
         AutoServiceDiscoveryMetrics.ScopeWarnings.Add(result.Warnings.Count);
 

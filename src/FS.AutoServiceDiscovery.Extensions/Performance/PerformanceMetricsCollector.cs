@@ -31,7 +31,23 @@ public class PerformanceMetricsCollector : IPerformanceMetricsCollector
     private long _totalServiceRegistrations = 0;
     private long _totalRegistrationTime = 0; // in milliseconds
     private long _totalFailedRegistrations = 0;
-    private DateTime _startTime = DateTime.UtcNow;
+    private readonly TimeProvider _timeProvider;
+    private DateTime _startTime;
+
+    /// <summary>
+    /// Creates an empty collector.
+    /// </summary>
+    /// <param name="timeProvider">
+    /// Clock for the collection period and scan times. Defaults to <see cref="TimeProvider.System"/> (also when the
+    /// container has no <see cref="TimeProvider"/> registered).
+    /// </param>
+    public PerformanceMetricsCollector(TimeProvider? timeProvider = null)
+    {
+        _timeProvider = timeProvider ?? TimeProvider.System;
+        _startTime = UtcNow;
+    }
+
+    private DateTime UtcNow => _timeProvider.GetUtcNow().UtcDateTime;
 
     /// <summary>
     /// Records assembly scanning performance with thread-safe aggregation.
@@ -59,7 +75,7 @@ public class PerformanceMetricsCollector : IPerformanceMetricsCollector
         }
 
         // Update last scan time (this is a simple assignment, which is atomic for DateTime)
-        metrics.LastScanTime = DateTime.UtcNow;
+        metrics.LastScanTime = UtcNow;
     }
 
     /// <summary>
@@ -174,7 +190,7 @@ public class PerformanceMetricsCollector : IPerformanceMetricsCollector
         var summary = new PerformanceMetricsSummary
         {
             CollectionStartTime = _startTime,
-            CollectionEndTime = DateTime.UtcNow
+            CollectionEndTime = UtcNow
         };
 
         // Aggregate assembly metrics
@@ -229,7 +245,7 @@ public class PerformanceMetricsCollector : IPerformanceMetricsCollector
         _totalServiceRegistrations = 0;
         _totalRegistrationTime = 0;
         _totalFailedRegistrations = 0;
-        _startTime = DateTime.UtcNow;
+        _startTime = UtcNow;
     }
 
     // Internal metric storage classes

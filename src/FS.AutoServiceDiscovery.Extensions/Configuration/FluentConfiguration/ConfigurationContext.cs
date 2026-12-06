@@ -76,13 +76,11 @@ public class ConfigurationContext
     public Dictionary<string, object> AdditionalProperties { get; init; } = new();
 
     /// <summary>
-    /// Gets or sets the timestamp when this context was created.
-    /// 
-    /// The creation timestamp can be useful for time-based configuration decisions,
-    /// cache invalidation logic, or debugging configuration issues by understanding
-    /// the temporal context of configuration operations.
+    /// Gets or sets the time (UTC) this context was created. Set by its creator from its
+    /// <see cref="TimeProvider"/>: <see cref="FluentAutoServiceConfiguration"/> stamps the context it creates; a context
+    /// created with <c>new</c> has <see cref="DateTime.MinValue"/> until it is set.
     /// </summary>
-    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public DateTime CreatedAt { get; set; }
 
     /// <summary>
     /// Gets a configuration value with a specified key and optional default value.

@@ -19,6 +19,20 @@ namespace FS.AutoServiceDiscovery.Extensions.Performance;
 /// </summary>
 public class NoOpPerformanceMetricsCollector : IPerformanceMetricsCollector
 {
+    private readonly TimeProvider _timeProvider;
+
+    /// <summary>
+    /// Creates the collector.
+    /// </summary>
+    /// <param name="timeProvider">
+    /// Clock for the (empty) summary's collection period. Defaults to <see cref="TimeProvider.System"/> (also when the
+    /// container has no <see cref="TimeProvider"/> registered).
+    /// </param>
+    public NoOpPerformanceMetricsCollector(TimeProvider? timeProvider = null)
+    {
+        _timeProvider = timeProvider ?? TimeProvider.System;
+    }
+
     /// <summary>
     /// Does nothing - assembly scan metrics are silently discarded.
     /// </summary>
@@ -64,10 +78,11 @@ public class NoOpPerformanceMetricsCollector : IPerformanceMetricsCollector
     /// </summary>
     public PerformanceMetricsSummary GetMetricsSummary()
     {
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
         return new PerformanceMetricsSummary
         {
-            CollectionStartTime = DateTime.UtcNow,
-            CollectionEndTime = DateTime.UtcNow,
+            CollectionStartTime = now,
+            CollectionEndTime = now,
             AssemblyMetrics = new List<PerformanceMetricsSummary.AssemblySummary>(),
             CacheMetrics = new List<PerformanceMetricsSummary.CacheSummary>(),
             PluginMetrics = new List<PerformanceMetricsSummary.PluginSummary>(),

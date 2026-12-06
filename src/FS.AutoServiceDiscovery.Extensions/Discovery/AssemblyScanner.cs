@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.ExceptionServices;
 using FS.AutoServiceDiscovery.Extensions.Caching;
@@ -20,7 +19,7 @@ internal static class AssemblyScanner
     internal const int ParallelThreshold = 4;
 
     public static AssemblyScan[] Scan(IReadOnlyList<Assembly> assemblies, IAssemblyScanCache? cache, bool parallel,
-        int? maxDegreeOfParallelism, ILogger logger)
+        int? maxDegreeOfParallelism, TimeProvider timeProvider, ILogger logger)
     {
         var results = new AssemblyScan[assemblies.Count];
         var degree = maxDegreeOfParallelism ?? Environment.ProcessorCount;
@@ -34,7 +33,7 @@ internal static class AssemblyScanner
             {
                 try
                 {
-                    results[i] = ScanOne(assemblies[i], cache, logger);
+                    results[i] = ScanOne(assemblies[i], cache, timeProvider, logger);
                 }
                 catch (Exception ex)
                 {
@@ -48,13 +47,13 @@ internal static class AssemblyScanner
         else
         {
             for (var i = 0; i < assemblies.Count; i++)
-                results[i] = ScanOne(assemblies[i], cache, logger);
+                results[i] = ScanOne(assemblies[i], cache, timeProvider, logger);
         }
 
         return results;
     }
 
-    private static AssemblyScan ScanOne(Assembly assembly, IAssemblyScanCache? cache, ILogger logger)
+    private static AssemblyScan ScanOne(Assembly assembly, IAssemblyScanCache? cache, TimeProvider timeProvider, ILogger logger)
     {
         AutoServiceDiscoveryMetrics.AssembliesScanned.Add(1);
 
@@ -70,9 +69,9 @@ internal static class AssemblyScanner
             AutoServiceDiscoveryMetrics.CacheMisses.Add(1);
         }
 
-        var start = Stopwatch.GetTimestamp();
+        var start = timeProvider.GetTimestamp();
         var candidates = FindCandidates(assembly, logger);
-        var elapsed = Stopwatch.GetElapsedTime(start);
+        var elapsed = timeProvider.GetElapsedTime(start);
 
         AutoServiceDiscoveryMetrics.AssemblyScanDuration.Record(elapsed.TotalMilliseconds,
             new KeyValuePair<string, object?>("assembly", assembly.GetName().Name ?? "unknown"));

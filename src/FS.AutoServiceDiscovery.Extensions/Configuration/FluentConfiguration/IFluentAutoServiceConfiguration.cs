@@ -227,6 +227,13 @@ public interface IFluentAutoServiceConfiguration
     IFluentAutoServiceConfiguration WithLoggerFactory(ILoggerFactory loggerFactory);
 
     /// <summary>
+    /// Sets the clock discovery measures durations with (<see cref="AutoServiceOptions.TimeProvider"/>).
+    /// </summary>
+    /// <param name="timeProvider">The time provider to use.</param>
+    /// <returns>The configuration instance for method chaining.</returns>
+    IFluentAutoServiceConfiguration WithTimeProvider(TimeProvider timeProvider);
+
+    /// <summary>
     /// Configures the discovery process for test environments.
     /// This method applies test-specific settings such as excluding services marked with
     /// IgnoreInTests and optimizing for test execution speed over caching.

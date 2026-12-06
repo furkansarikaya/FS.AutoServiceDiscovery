@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Diagnostics;
 using System.Reflection;
 using FS.AutoServiceDiscovery.Extensions.Configuration;
 using FS.AutoServiceDiscovery.Extensions.Performance;
@@ -29,10 +28,11 @@ namespace FS.AutoServiceDiscovery.Extensions.Architecture;
 /// </summary>
 public class PluginCoordinator : IPluginCoordinator
 {
-    private readonly ConcurrentDictionary<string, IServiceDiscoveryPlugin> _registeredPlugins = new();
+    private readonly ConcurrentDictionary<string, Registration> _registeredPlugins = new();
     private readonly IPerformanceMetricsCollector _metricsCollector;
     private readonly ILogger<PluginCoordinator> _logger;
-    private readonly DateTime _statisticsStartTime = DateTime.UtcNow;
+    private readonly TimeProvider _timeProvider;
+    private readonly DateTimeOffset _statisticsStartTime;
     private long _totalExecutions;
     private long _successfulExecutions;
     private long _totalPluginsExecuted;
@@ -48,10 +48,17 @@ public class PluginCoordinator : IPluginCoordinator
     /// The metrics collector for tracking plugin performance and coordination statistics.
     /// </param>
     /// <param name="logger">Logger for structured logging of plugin coordination activities.</param>
-    public PluginCoordinator(IPerformanceMetricsCollector metricsCollector, ILogger<PluginCoordinator> logger)
+    /// <param name="timeProvider">
+    /// Clock for execution times, registration times and statistics. Defaults to <see cref="TimeProvider.System"/>
+    /// (also when the container has no <see cref="TimeProvider"/> registered).
+    /// </param>
+    public PluginCoordinator(IPerformanceMetricsCollector metricsCollector, ILogger<PluginCoordinator> logger,
+        TimeProvider? timeProvider = null)
     {
         _metricsCollector = metricsCollector ?? throw new ArgumentNullException(nameof(metricsCollector));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _timeProvider = timeProvider ?? TimeProvider.System;
+        _statisticsStartTime = _timeProvider.GetUtcNow();
     }
 
     /// <summary>
@@ -74,12 +81,13 @@ public class PluginCoordinator : IPluginCoordinator
     /// </summary>
     public PluginExecutionResult ExecutePlugins(IEnumerable<Assembly> assemblies, AutoServiceOptions options)
     {
-        var executionStopwatch = Stopwatch.StartNew();
+        var executionStart = _timeProvider.GetTimestamp();
         var result = new PluginExecutionResult();
         var assemblyList = assemblies.ToList();
         
         // Get ordered plugins for execution
         var orderedPlugins = _registeredPlugins.Values
+            .Select(r => r.Plugin)
             .OrderBy(p => p.Priority)
             .ThenBy(p => p.Name, StringComparer.Ordinal)
             .ToList();
@@ -93,7 +101,7 @@ public class PluginCoordinator : IPluginCoordinator
         // Execute each plugin in isolation
         foreach (var plugin in orderedPlugins)
         {
-            var pluginStopwatch = Stopwatch.StartNew();
+            var pluginStart = _timeProvider.GetTimestamp();
             var pluginResult = new PluginExecutionResult.PluginResult
             {
                 PluginName = plugin.Name,
@@ -118,7 +126,7 @@ public class PluginCoordinator : IPluginCoordinator
                     }
                     pluginResult.ValidationResult = PluginValidationResult.Success();
                     pluginResult.IsSuccessful = true;
-                    pluginResult.ExecutionTime = pluginStopwatch.Elapsed;
+                    pluginResult.ExecutionTime = _timeProvider.GetElapsedTime(pluginStart);
                     result.PluginResults.Add(pluginResult);
                     continue;
                 }
@@ -164,10 +172,11 @@ public class PluginCoordinator : IPluginCoordinator
                 }
 
                 // Record plugin performance metrics
-                pluginStopwatch.Stop();
+                var elapsed = _timeProvider.GetElapsedTime(pluginStart);
+                pluginResult.ExecutionTime = elapsed;
                 _metricsCollector.RecordPluginExecution(
                     plugin.Name,
-                    pluginStopwatch.Elapsed,
+                    elapsed,
                     discoveredServices.Count,
                     validationResult);
 
@@ -175,7 +184,8 @@ public class PluginCoordinator : IPluginCoordinator
             catch (Exception ex)
             {
                 // Isolate plugin failures to prevent cascade failures
-                pluginStopwatch.Stop();
+                var elapsed = _timeProvider.GetElapsedTime(pluginStart);
+                pluginResult.ExecutionTime = elapsed;
                 pluginResult.IsSuccessful = false;
                 pluginResult.ValidationResult = PluginValidationResult.Failure($"Plugin execution failed: {ex.Message}");
                 result.HasErrors = true;
@@ -185,18 +195,16 @@ public class PluginCoordinator : IPluginCoordinator
                 // Still record metrics for failed executions
                 _metricsCollector.RecordPluginExecution(
                     plugin.Name,
-                    pluginStopwatch.Elapsed,
+                    elapsed,
                     0,
                     pluginResult.ValidationResult);
             }
 
-            pluginResult.ExecutionTime = pluginStopwatch.Elapsed;
             result.PluginResults.Add(pluginResult);
         }
 
         // Finalize execution results
-        executionStopwatch.Stop();
-        result.TotalExecutionTime = executionStopwatch.Elapsed;
+        result.TotalExecutionTime = _timeProvider.GetElapsedTime(executionStart);
         result.IsSuccessful = !result.HasErrors;
 
         // Update coordinator statistics
@@ -210,8 +218,8 @@ public class PluginCoordinator : IPluginCoordinator
 
         if (options.EnableLogging)
         {
-            _logger.LogInformation("Plugin coordination completed in {ElapsedMs}ms. Total services discovered: {Count}",
-                executionStopwatch.ElapsedMilliseconds, result.AllDiscoveredServices.Count);
+            _logger.LogInformation("Plugin coordination completed in {ElapsedMs:F1}ms. Total services discovered: {Count}",
+                result.TotalExecutionTime.TotalMilliseconds, result.AllDiscoveredServices.Count);
         }
 
         return result;
@@ -232,7 +240,7 @@ public class PluginCoordinator : IPluginCoordinator
         if (string.IsNullOrWhiteSpace(plugin.Name))
             throw new ArgumentException("Plugin must have a valid name", nameof(plugin));
 
-        if (!_registeredPlugins.TryAdd(plugin.Name, plugin))
+        if (!_registeredPlugins.TryAdd(plugin.Name, new Registration(plugin, _timeProvider.GetUtcNow().UtcDateTime)))
             throw new InvalidOperationException($"A plugin with name '{plugin.Name}' is already registered");
     }
 
@@ -252,12 +260,13 @@ public class PluginCoordinator : IPluginCoordinator
     /// </summary>
     public IEnumerable<PluginInfo> GetRegisteredPlugins()
     {
-        return _registeredPlugins.Values.Select(plugin => new PluginInfo
+        return _registeredPlugins.Values.Select(registration => new PluginInfo
         {
-            Name = plugin.Name,
-            Priority = plugin.Priority,
-            TypeName = plugin.GetType().FullName ?? plugin.GetType().Name,
-            IsActive = true // In this implementation, all registered plugins are considered active
+            Name = registration.Plugin.Name,
+            Priority = registration.Plugin.Priority,
+            TypeName = registration.Plugin.GetType().FullName ?? registration.Plugin.GetType().Name,
+            IsActive = true, // In this implementation, all registered plugins are considered active
+            RegistrationTime = registration.RegisteredAt
         }).ToList();
     }
 
@@ -273,7 +282,10 @@ public class PluginCoordinator : IPluginCoordinator
             SuccessfulExecutions = Interlocked.Read(ref _successfulExecutions),
             TotalPluginsExecuted = Interlocked.Read(ref _totalPluginsExecuted),
             TotalServicesDiscovered = Interlocked.Read(ref _totalServicesDiscovered),
-            StatisticsStartTime = _statisticsStartTime
+            StatisticsStartTime = _statisticsStartTime.UtcDateTime,
+            StatisticsCollectionDuration = _timeProvider.GetUtcNow() - _statisticsStartTime
         };
     }
+
+    private sealed record Registration(IServiceDiscoveryPlugin Plugin, DateTime RegisteredAt);
 }

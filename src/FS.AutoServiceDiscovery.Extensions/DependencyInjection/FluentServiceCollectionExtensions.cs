@@ -522,6 +522,17 @@ public class FluentAutoServiceConfigurationBuilder
     }
 
     /// <summary>
+    /// Sets the clock discovery measures durations with (<see cref="AutoServiceOptions.TimeProvider"/>).
+    /// </summary>
+    /// <param name="timeProvider">The time provider to use.</param>
+    /// <returns>This builder instance for method chaining.</returns>
+    public FluentAutoServiceConfigurationBuilder WithTimeProvider(TimeProvider timeProvider)
+    {
+        _configuration.WithTimeProvider(timeProvider);
+        return this;
+    }
+
+    /// <summary>
     /// Configures the discovery process for test environments.
     /// This method applies test-specific settings such as excluding services marked with
     /// IgnoreInTests and optimizing for test execution speed over caching.
@@ -660,7 +671,7 @@ public class FluentAutoServiceConfigurationBuilder
             Plugins = _configuration.Plugins,
             NamingConventions = _configuration.NamingConventions.Count == 0
                 ? null
-                : new NamingConventionResolver(_configuration.NamingConventions)
+                : new NamingConventionResolver(_configuration.NamingConventions, options.TimeProvider)
         });
     }
 }

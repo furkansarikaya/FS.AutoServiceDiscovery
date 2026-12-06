@@ -36,9 +36,10 @@ public class PluginInfo
     public bool IsActive { get; set; } = true;
 
     /// <summary>
-    /// Gets or sets the time when this plugin was registered with the coordinator.
+    /// Gets or sets the time (UTC) when this plugin was registered with the coordinator, read from the coordinator's
+    /// <see cref="TimeProvider"/>.
     /// </summary>
-    public DateTime RegistrationTime { get; set; } = DateTime.UtcNow;
+    public DateTime RegistrationTime { get; set; }
 
     /// <summary>
     /// Gets or sets additional configuration or metadata associated with the plugin.

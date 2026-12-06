@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Diagnostics;
 using System.Runtime.CompilerServices;
 
 namespace FS.AutoServiceDiscovery.Extensions.Architecture.Conventions;
@@ -21,6 +20,7 @@ namespace FS.AutoServiceDiscovery.Extensions.Architecture.Conventions;
 public class NamingConventionResolver : INamingConventionResolver
 {
     private readonly IEnumerable<INamingConvention> _conventions;
+    private readonly TimeProvider _timeProvider;
     private readonly ConcurrentDictionary<string, ConventionPerformanceMetrics> _conventionMetrics = new();
 
     // Direct field access for thread-safe operations with Interlocked
@@ -44,8 +44,13 @@ public class NamingConventionResolver : INamingConventionResolver
     /// The collection of naming conventions to use for resolution. These will be automatically
     /// sorted by priority, with lower priority values being consulted first.
     /// </param>
-    public NamingConventionResolver(IEnumerable<INamingConvention> conventions)
+    /// <param name="timeProvider">
+    /// Clock for the per-convention execution times. Defaults to <see cref="TimeProvider.System"/> (also when the
+    /// container has no <see cref="TimeProvider"/> registered).
+    /// </param>
+    public NamingConventionResolver(IEnumerable<INamingConvention> conventions, TimeProvider? timeProvider = null)
     {
+        _timeProvider = timeProvider ?? TimeProvider.System;
         _conventions = conventions.OrderBy(c => c.Priority).ToList();
 
         // Initialize performance tracking for each convention
@@ -114,7 +119,7 @@ public class NamingConventionResolver : INamingConventionResolver
             }
 
             // Measure convention execution time for performance analysis
-            var stopwatch = Stopwatch.StartNew();
+            var start = _timeProvider.GetTimestamp();
             Type? resolvedType = null;
 
             try
@@ -129,9 +134,8 @@ public class NamingConventionResolver : INamingConventionResolver
             }
             finally
             {
-                stopwatch.Stop();
                 // Thread-safe update of execution time
-                UpdateExecutionTime(metrics, stopwatch.Elapsed);
+                UpdateExecutionTime(metrics, _timeProvider.GetElapsedTime(start));
             }
 
             // If this convention succeeded, cache and return the result

@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Reflection;
 using FS.AutoServiceDiscovery.Extensions.Architecture;
 using FS.AutoServiceDiscovery.Extensions.Architecture.Conventions;
@@ -21,6 +20,7 @@ public class OptimizedDiscoveryService : IOptimizedDiscoveryService
     private readonly INamingConventionResolver _conventionResolver;
     private readonly IPerformanceMetricsCollector _metricsCollector;
     private readonly ILogger<OptimizedDiscoveryService> _logger;
+    private readonly TimeProvider _timeProvider;
 
     /// <summary>Creates the service from the infrastructure components.</summary>
     /// <param name="assemblyCache">Scan cache used when <see cref="AutoServiceOptions.EnablePerformanceOptimizations"/> is on and no <see cref="AutoServiceOptions.CustomCache"/> is set.</param>
@@ -28,18 +28,25 @@ public class OptimizedDiscoveryService : IOptimizedDiscoveryService
     /// <param name="conventionResolver">Naming conventions consulted before the built-in conventions.</param>
     /// <param name="metricsCollector">Receives assembly scan and discovery metrics.</param>
     /// <param name="logger">Logger for discovery messages (used when <see cref="AutoServiceOptions.EnableLogging"/> is on).</param>
+    /// <param name="timeProvider">
+    /// Clock for <see cref="OptimizedDiscoveryResult.StartTime"/> and <see cref="OptimizedDiscoveryResult.TotalExecutionTime"/>.
+    /// Defaults to <see cref="TimeProvider.System"/> (also when the container has no <see cref="TimeProvider"/>
+    /// registered). The discovery pipeline itself measures with <see cref="AutoServiceOptions.TimeProvider"/>.
+    /// </param>
     public OptimizedDiscoveryService(
         IAssemblyScanCache assemblyCache,
         IPluginCoordinator pluginCoordinator,
         INamingConventionResolver conventionResolver,
         IPerformanceMetricsCollector metricsCollector,
-        ILogger<OptimizedDiscoveryService> logger)
+        ILogger<OptimizedDiscoveryService> logger,
+        TimeProvider? timeProvider = null)
     {
         _assemblyCache = assemblyCache ?? throw new ArgumentNullException(nameof(assemblyCache));
         _pluginCoordinator = pluginCoordinator ?? throw new ArgumentNullException(nameof(pluginCoordinator));
         _conventionResolver = conventionResolver ?? throw new ArgumentNullException(nameof(conventionResolver));
         _metricsCollector = metricsCollector ?? throw new ArgumentNullException(nameof(metricsCollector));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
     /// <inheritdoc />
@@ -48,11 +55,11 @@ public class OptimizedDiscoveryService : IOptimizedDiscoveryService
         ArgumentNullException.ThrowIfNull(assemblies);
         ArgumentNullException.ThrowIfNull(options);
 
-        var start = Stopwatch.GetTimestamp();
+        var start = _timeProvider.GetTimestamp();
         ILogger logger = options.EnableLogging ? _logger : NullLogger.Instance;
         var result = new OptimizedDiscoveryResult
         {
-            StartTime = DateTime.UtcNow,
+            StartTime = _timeProvider.GetUtcNow().UtcDateTime,
             Options = options
         };
 
@@ -90,7 +97,7 @@ public class OptimizedDiscoveryService : IOptimizedDiscoveryService
             }
 
             result.IsSuccessful = true;
-            result.TotalExecutionTime = Stopwatch.GetElapsedTime(start);
+            result.TotalExecutionTime = _timeProvider.GetElapsedTime(start);
             _metricsCollector.RecordServiceRegistration(result.AllDiscoveredServices.Count, result.TotalExecutionTime, 0);
 
             logger.LogInformation(
@@ -100,7 +107,7 @@ public class OptimizedDiscoveryService : IOptimizedDiscoveryService
         }
         catch (Exception ex)
         {
-            result.TotalExecutionTime = Stopwatch.GetElapsedTime(start);
+            result.TotalExecutionTime = _timeProvider.GetElapsedTime(start);
             result.IsSuccessful = false;
             result.ErrorMessage = ex.Message;
             result.Exception = ex;

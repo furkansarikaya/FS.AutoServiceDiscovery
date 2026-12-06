@@ -39,6 +39,7 @@ public class FluentAutoServiceConfiguration : IFluentAutoServiceConfiguration
     private bool _performanceOptimizations = true;
     private bool _enableLogging = true;
     private ILoggerFactory? _loggerFactory;
+    private TimeProvider _timeProvider = TimeProvider.System;
     private bool _isTestEnvironment;
     private IConfiguration? _configuration;
 
@@ -47,7 +48,20 @@ public class FluentAutoServiceConfiguration : IFluentAutoServiceConfiguration
     /// This context is continuously updated as the configuration is built and provides the foundation
     /// for conditional logic and validation rules.
     /// </summary>
-    public ConfigurationContext Context { get; private set; } = new();
+    public ConfigurationContext Context { get; private set; }
+
+    /// <summary>
+    /// Creates an empty configuration.
+    /// </summary>
+    /// <param name="timeProvider">
+    /// Clock that stamps <see cref="ConfigurationContext.CreatedAt"/> and that discovery uses unless
+    /// <see cref="WithTimeProvider"/> sets another one. Defaults to <see cref="TimeProvider.System"/>.
+    /// </param>
+    public FluentAutoServiceConfiguration(TimeProvider? timeProvider = null)
+    {
+        _timeProvider = timeProvider ?? TimeProvider.System;
+        Context = new ConfigurationContext { CreatedAt = _timeProvider.GetUtcNow().UtcDateTime };
+    }
 
     /// <summary>
     /// Gets the read-only collection of assemblies that have been configured for discovery.
@@ -412,6 +426,18 @@ public class FluentAutoServiceConfiguration : IFluentAutoServiceConfiguration
     }
 
     /// <summary>
+    /// Sets the clock discovery measures durations with (<see cref="AutoServiceOptions.TimeProvider"/>).
+    /// <see cref="ConfigurationContext.CreatedAt"/> keeps the time it was created with.
+    /// </summary>
+    /// <param name="timeProvider">The time provider to use.</param>
+    /// <returns>The configuration instance for method chaining.</returns>
+    public IFluentAutoServiceConfiguration WithTimeProvider(TimeProvider timeProvider)
+    {
+        _timeProvider = timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
+        return this;
+    }
+
+    /// <summary>
     /// Configures the discovery process for test environments.
     /// This method applies test-specific settings such as excluding services marked with
     /// IgnoreInTests and optimizing for test execution speed over caching.
@@ -487,6 +513,7 @@ public class FluentAutoServiceConfiguration : IFluentAutoServiceConfiguration
             IsTestEnvironment = _isTestEnvironment,
             EnableLogging = _enableLogging,
             LoggerFactory = _loggerFactory,
+            TimeProvider = _timeProvider,
             Configuration = _configuration,
             EnablePerformanceOptimizations = _performanceOptimizations,
             EnableParallelProcessing = _performanceOptimizations,
