@@ -1,0 +1,23 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+
+  # Keeps the test projects' packages current. The library's own dependencies
+  # (Microsoft.Extensions.DependencyInjection, Microsoft.Extensions.Configuration.Binder) stay on the lowest
+  # 11.0.x version on purpose so consumers are not forced to upgrade; bump them by hand with each release.
+  - package-ecosystem: nuget
+    directory: /
+    schedule:
+      interval: weekly
+    ignore:
+      - dependency-name: "Microsoft.Extensions.DependencyInjection"
+      - dependency-name: "Microsoft.Extensions.Configuration.Binder"
+    groups:
+      test-packages:
+        patterns: ["*"]
