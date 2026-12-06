@@ -34,8 +34,8 @@ public sealed class CapturingLoggerFactory : ILoggerFactory
 
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
             Func<TState, Exception?, string> formatter) =>
-            entries.Enqueue(new LogEntry(category, logLevel, formatter(state, exception), exception));
+            entries.Enqueue(new LogEntry(category, logLevel, formatter(state, exception), exception, eventId.Id));
     }
 }
 
-public sealed record LogEntry(string Category, LogLevel Level, string Message, Exception? Exception);
+public sealed record LogEntry(string Category, LogLevel Level, string Message, Exception? Exception, int EventId = 0);

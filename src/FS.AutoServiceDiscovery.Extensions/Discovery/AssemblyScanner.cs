@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Runtime.ExceptionServices;
 using FS.AutoServiceDiscovery.Extensions.Caching;
+using FS.AutoServiceDiscovery.Extensions.Diagnostics;
 using Microsoft.Extensions.Logging;
 using static FS.AutoServiceDiscovery.Extensions.Diagnostics.AutoServiceDiscoveryInstrumentation;
 
@@ -121,7 +122,7 @@ internal static class AssemblyScanner
         if (!hit)
             return null;
 
-        run.Logger.LogDebug("Using cached scan of {AssemblyName} ({Count} candidate types)", name, cached!.Count);
+        Log.ScanCacheHit(run.Logger, name, cached!.Count);
         return new AssemblyScan(assembly, cached, ScanCacheResult.Hit, lookupDuration, lookupDuration);
     }
 
@@ -132,8 +133,7 @@ internal static class AssemblyScanner
         cache?.CacheResults(assembly, candidates);
         var elapsed = run.TimeProvider.GetElapsedTime(start);
 
-        run.Logger.LogDebug("Scanned {AssemblyName} in {Duration:F1}ms, found {Count} candidate types",
-            name, elapsed.TotalMilliseconds, candidates.Length);
+        Log.Scanned(run.Logger, name, elapsed.TotalMilliseconds, candidates.Length);
         return new AssemblyScan(assembly, candidates, cache is null ? ScanCacheResult.Disabled : ScanCacheResult.Miss, elapsed, lookupDuration);
     }
 
@@ -153,7 +153,7 @@ internal static class AssemblyScanner
         }
         catch (ReflectionTypeLoadException ex)
         {
-            logger.LogWarning("Assembly '{AssemblyName}' has type loading issues. Some types may be skipped.", assembly.GetName().Name);
+            Log.TypeLoadIssues(logger, assembly.GetName().Name);
             types = ex.Types;
         }
 

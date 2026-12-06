@@ -119,4 +119,17 @@ public sealed class LoggingTests
     {
         Assert.Throws<ArgumentNullException>(() => new ServiceCollection().ConfigureAutoServices().WithLoggerFactory(null!));
     }
+
+    [Fact]
+    public void Messages_carry_stable_event_ids()
+    {
+        var logs = new CapturingLoggerFactory();
+
+        new ServiceCollection().AddAutoServices(o => { o.LoggerFactory = logs; o.EnableScopeValidation = true; }, Fixture.Scopes);
+
+        Assert.Equal(101, Assert.Single(logs.Entries, e => e.Message.StartsWith(Completed, StringComparison.Ordinal)).EventId);
+        Assert.All(logs.Entries.Where(e => e.Message.StartsWith("Scope Violation:", StringComparison.Ordinal)), e => Assert.Equal(501, e.EventId));
+        Assert.All(logs.Entries.Where(e => e.Message.StartsWith("Registered:", StringComparison.Ordinal)), e => Assert.Equal(300, e.EventId));
+        Assert.All(logs.Entries, e => Assert.InRange(e.EventId, 100, 699));
+    }
 }

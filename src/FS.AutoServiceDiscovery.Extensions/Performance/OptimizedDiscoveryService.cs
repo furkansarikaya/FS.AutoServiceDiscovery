@@ -121,9 +121,7 @@ public class OptimizedDiscoveryService : IOptimizedDiscoveryService
             result.TotalExecutionTime = _timeProvider.GetElapsedTime(start);
             _metricsCollector.RecordServiceRegistration(result.AllDiscoveredServices.Count, result.TotalExecutionTime, 0);
 
-            logger.LogInformation(
-                "Optimized discovery completed in {ElapsedMs:F1}ms. Found {TotalCount} services ({CachedCount} assemblies from cache, {FreshCount} scanned)",
-                result.TotalExecutionTime.TotalMilliseconds, result.AllDiscoveredServices.Count,
+            Log.OptimizedDiscoveryCompleted(logger, result.TotalExecutionTime.TotalMilliseconds, result.AllDiscoveredServices.Count,
                 result.CachedAssemblies.Count, result.ProcessedAssemblies.Count);
         }
         catch (Exception ex)
@@ -133,7 +131,7 @@ public class OptimizedDiscoveryService : IOptimizedDiscoveryService
             result.IsSuccessful = false;
             result.ErrorMessage = ex.Message;
             result.Exception = ex;
-            logger.LogError(ex, "Optimized discovery failed after {ElapsedMs:F1}ms", result.TotalExecutionTime.TotalMilliseconds);
+            Log.OptimizedDiscoveryFailed(logger, ex, result.TotalExecutionTime.TotalMilliseconds);
         }
 
         return Task.FromResult(result);

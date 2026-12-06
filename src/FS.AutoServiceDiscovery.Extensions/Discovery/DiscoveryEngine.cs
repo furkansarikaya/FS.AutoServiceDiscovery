@@ -50,9 +50,6 @@ internal static class DiscoveryEngine
     internal const string LoggerCategory = "FS.AutoServiceDiscovery";
     internal const string PluginLoggerCategory = "FS.AutoServiceDiscovery.Plugins";
 
-    internal const string SkippedMessage =
-        "Service discovery skipped: a When(...) condition of the fluent configuration is not satisfied.";
-
     /// <summary>Process-wide scan cache used when no other cache is configured.</summary>
     internal static readonly MemoryAssemblyScanCache DefaultCache = new();
 
@@ -68,7 +65,7 @@ internal static class DiscoveryEngine
         {
             if (options.SkipDiscovery)
             {
-                logger.LogInformation(SkippedMessage);
+                Log.DiscoverySkipped(logger);
                 run.Complete(AutoServiceDiscoveryInstrumentation.Skipped);
                 return services;
             }
@@ -99,9 +96,7 @@ internal static class DiscoveryEngine
                 ValidateScopes(services, options, run);
 
             var elapsed = run.Complete(AutoServiceDiscoveryInstrumentation.Success);
-            logger.LogInformation(
-                "Service discovery completed in {Duration:F1}ms. Registered {Count} services from {AssemblyCount} assemblies.",
-                elapsed.TotalMilliseconds, run.Registered, request.Assemblies.Count);
+            Log.DiscoveryCompleted(logger, elapsed.TotalMilliseconds, run.Registered, request.Assemblies.Count);
 
             return services;
         }
@@ -165,8 +160,7 @@ internal static class DiscoveryEngine
         var attribute = metadata.Decorator!;
         if (!attribute.DecoratedServiceType.IsAssignableFrom(metadata.Type))
         {
-            run.Logger.LogWarning("Decorator '{DecoratorType}' does not implement decorated service type '{ServiceType}'. Skipping.",
-                metadata.Type.Name, attribute.DecoratedServiceType.Name);
+            Log.InvalidDecorator(run.Logger, metadata.Type.Name, attribute.DecoratedServiceType.Name);
             run.Skip("invalid_decorator");
             return;
         }
@@ -180,7 +174,7 @@ internal static class DiscoveryEngine
         var serviceType = ServiceTypeResolver.ResolveOpenGeneric(metadata, attribute.ServiceType, request.NamingConventions);
         if (serviceType is null)
         {
-            run.Logger.LogDebug("No open generic service type found for '{ImplementationType}'. Skipping.", metadata.Type.Name);
+            Log.NoOpenGenericServiceType(run.Logger, metadata.Type.Name);
             run.Skip("no_service_type");
             return;
         }
@@ -194,9 +188,7 @@ internal static class DiscoveryEngine
         var attribute = metadata.Registration!;
         if (metadata.Type.IsGenericTypeDefinition)
         {
-            run.Logger.LogWarning(
-                "'{ImplementationType}' is a generic type definition marked with [ServiceRegistration]. Skipping; use [OpenGenericRegistration] to register it as an open generic.",
-                metadata.Type.Name);
+            Log.GenericDefinitionSkipped(run.Logger, metadata.Type.Name);
             run.Skip("generic_definition");
             return;
         }
@@ -219,12 +211,11 @@ internal static class DiscoveryEngine
         pluginServices = [];
         pluginDecorators = [];
 
-        logger.LogInformation("Starting plugin-based service discovery with {PluginCount} plugins across {AssemblyCount} assemblies...",
-            request.Plugins.Count, request.Assemblies.Count);
+        Log.PluginDiscoveryStarting(logger, request.Plugins.Count, request.Assemblies.Count);
 
         foreach (var plugin in request.Plugins.OrderBy(p => p.Priority).ThenBy(p => p.Name, StringComparer.Ordinal))
         {
-            logger.LogInformation("Executing plugin: {PluginName} (Priority: {Priority})", plugin.Name, plugin.Priority);
+            Log.ExecutingPlugin(logger, plugin.Name, plugin.Priority);
 
             var discovered = new List<ServiceRegistrationInfo>();
             var telemetry = PluginExecutionTelemetry.Start(run.Instruments, run.TimeProvider, plugin.Name, run.SpanContext);
@@ -239,8 +230,7 @@ internal static class DiscoveryEngine
                     var found = plugin.DiscoverServices(assembly, options).ToList();
                     discovered.AddRange(found);
                     if (found.Count > 0)
-                        logger.LogInformation("  Plugin {PluginName} discovered {Count} services in {AssemblyName}",
-                            plugin.Name, found.Count, assembly.GetName().Name);
+                        Log.PluginDiscoveredInAssembly(logger, plugin.Name, found.Count, assembly.GetName().Name);
                 }
 
                 validation = plugin.ValidateDiscoveredServices(discovered, allServices, options);
@@ -248,7 +238,7 @@ internal static class DiscoveryEngine
             catch (Exception ex)
             {
                 telemetry.End(AutoServiceDiscoveryInstrumentation.Error, discovered.Count, ex);
-                logger.LogError(ex, "Plugin {PluginName} encountered an error during discovery", plugin.Name);
+                Log.PluginFailed(logger, ex, plugin.Name);
                 throw new InvalidOperationException($"Plugin '{plugin.Name}' encountered an error during discovery: {ex.Message}", ex);
             }
 
@@ -273,11 +263,11 @@ internal static class DiscoveryEngine
     private static void LogValidation(ILogger logger, string pluginName, PluginValidationResult result)
     {
         foreach (var error in result.Errors)
-            logger.LogError("Plugin {PluginName} validation error: {Error}", pluginName, error);
+            Log.PluginValidationError(logger, pluginName, error);
         foreach (var warning in result.Warnings)
-            logger.LogWarning("Plugin {PluginName} validation warning: {Warning}", pluginName, warning);
+            Log.PluginValidationWarning(logger, pluginName, warning);
         foreach (var info in result.Information)
-            logger.LogInformation("Plugin {PluginName}: {Info}", pluginName, info);
+            Log.PluginValidationInfo(logger, pluginName, info);
     }
 
     private static void ValidateScopes(IServiceCollection services, AutoServiceOptions options, DiscoveryRun run)
@@ -295,9 +285,9 @@ internal static class DiscoveryEngine
             instruments.ScopeWarnings.Add(result.Warnings.Count);
 
         foreach (var warning in result.Warnings)
-            logger.LogWarning("Scope Warning: {Message}", warning.Message);
+            Log.ScopeWarning(logger, warning.Message);
         foreach (var violation in result.Violations)
-            logger.LogError("Scope Violation: {Message}", violation.Message);
+            Log.ScopeViolation(logger, violation.Message);
 
         if (!result.IsValid && options.ThrowOnScopeViolation)
         {
@@ -359,7 +349,7 @@ internal static class DiscoveryEngine
                 }
                 catch (Exception ex)
                 {
-                    run.Logger.LogWarning(ex, "Failed to evaluate conditional for {TypeName}. Treating as not registered.", metadata.Type.Name);
+                    Log.ConditionFailed(run.Logger, ex, metadata.Type.Name);
                     return false;
                 }
             }

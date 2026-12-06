@@ -91,7 +91,7 @@ public class ConventionPerformanceMetrics
     /// <summary>
     /// Object used for locking during TimeSpan updates since TimeSpan cannot be used with Interlocked operations.
     /// </summary>
-    internal readonly object TimeLock = new object();
+    internal readonly Lock TimeLock = new();
     
     /// <summary>
     /// Calculates the success rate for this specific convention.

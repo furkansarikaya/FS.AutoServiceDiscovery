@@ -102,8 +102,7 @@ public class PluginCoordinator : IPluginCoordinator
         
         if (options.EnableLogging)
         {
-            _logger.LogInformation("Starting plugin coordination with {PluginCount} plugins across {AssemblyCount} assemblies...",
-                orderedPlugins.Count, assemblyList.Count);
+            Log.CoordinationStarting(_logger, orderedPlugins.Count, assemblyList.Count);
         }
 
         // Execute each plugin in isolation
@@ -123,7 +122,7 @@ public class PluginCoordinator : IPluginCoordinator
             {
                 if (options.EnableLogging)
                 {
-                    _logger.LogInformation("Executing plugin: {PluginName} (Priority: {Priority})", plugin.Name, plugin.Priority);
+                    Log.ExecutingPlugin(_logger, plugin.Name, plugin.Priority);
                 }
 
                 // Filter assemblies that this plugin can process
@@ -132,7 +131,7 @@ public class PluginCoordinator : IPluginCoordinator
                 {
                     if (options.EnableLogging)
                     {
-                        _logger.LogDebug("Plugin {PluginName} has no relevant assemblies to process", plugin.Name);
+                        Log.PluginHasNoAssemblies(_logger, plugin.Name);
                     }
 
                     validationResult = PluginValidationResult.Success();
@@ -172,7 +171,7 @@ public class PluginCoordinator : IPluginCoordinator
             if (failure is not null)
             {
                 result.HasErrors = true;
-                _logger.LogError(failure, "Plugin {PluginName} threw exception during execution", plugin.Name);
+                Log.PluginThrew(_logger, failure, plugin.Name);
             }
             else if (validationResult.IsValid)
             {
@@ -180,8 +179,7 @@ public class PluginCoordinator : IPluginCoordinator
                 result.AllDiscoveredServices.AddRange(discoveredServices ?? []);
                 if (options.EnableLogging && discoveredServices is not null)
                 {
-                    _logger.LogInformation("Plugin {PluginName} discovered {Count} services successfully",
-                        plugin.Name, discoveredServices.Count);
+                    Log.PluginSucceeded(_logger, plugin.Name, discoveredServices.Count);
                 }
             }
             else
@@ -189,8 +187,7 @@ public class PluginCoordinator : IPluginCoordinator
                 result.HasErrors = true;
                 if (options.EnableLogging)
                 {
-                    _logger.LogWarning("Plugin {PluginName} validation failed: {Errors}",
-                        plugin.Name, string.Join("; ", validationResult.Errors));
+                    Log.PluginInvalid(_logger, plugin.Name, string.Join("; ", validationResult.Errors));
                 }
             }
 
@@ -218,8 +215,7 @@ public class PluginCoordinator : IPluginCoordinator
 
         if (options.EnableLogging)
         {
-            _logger.LogInformation("Plugin coordination completed in {ElapsedMs:F1}ms. Total services discovered: {Count}",
-                result.TotalExecutionTime.TotalMilliseconds, result.AllDiscoveredServices.Count);
+            Log.CoordinationCompleted(_logger, result.TotalExecutionTime.TotalMilliseconds, result.AllDiscoveredServices.Count);
         }
 
         return result;

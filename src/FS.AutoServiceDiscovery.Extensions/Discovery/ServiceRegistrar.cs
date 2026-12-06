@@ -1,3 +1,4 @@
+using FS.AutoServiceDiscovery.Extensions.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
@@ -32,8 +33,7 @@ internal static class ServiceRegistrar
 
             added++;
             run.Instruments.RecordRegistered(service.Lifetime, service.ServiceKey is not null, service.ImplementationType.IsGenericTypeDefinition);
-            run.Logger.LogDebug("Registered: {ServiceType} -> {ImplementationType} ({Lifetime}, Order: {Order})",
-                serviceType.Name, service.ImplementationType.Name, service.Lifetime, service.Order);
+            Log.Registered(run.Logger, serviceType.Name, service.ImplementationType.Name, service.Lifetime, service.Order);
         }
 
         if (shared is not null && added > 0)
@@ -56,7 +56,7 @@ internal static class ServiceRegistrar
             return true;
 
         run.Instruments.DuplicatesPrevented.Add(1);
-        run.Logger.LogDebug("TryAdd skipped duplicate: {ServiceType}", descriptor.ServiceType.Name);
+        Log.DuplicateSkipped(run.Logger, descriptor.ServiceType.Name);
         return false;
     }
 
@@ -72,8 +72,7 @@ internal static class ServiceRegistrar
         var existing = services.LastOrDefault(d => d.ServiceType == decorator.ServiceType && !d.IsKeyedService);
         if (existing is null)
         {
-            run.Logger.LogWarning("Cannot apply decorator '{DecoratorType}': no existing registration for '{ServiceType}'.",
-                decorator.DecoratorType.Name, decorator.ServiceType.Name);
+            Log.DecoratorTargetMissing(run.Logger, decorator.DecoratorType.Name, decorator.ServiceType.Name);
             run.Skip("decorator_target_missing");
             return false;
         }
@@ -82,7 +81,7 @@ internal static class ServiceRegistrar
         services[services.IndexOf(existing)] = new ServiceDescriptor(decorator.ServiceType, factory.Create, existing.Lifetime);
 
         run.Instruments.DecoratorsApplied.Add(1);
-        run.Logger.LogDebug("Decorated: {ServiceType} with {DecoratorType}", decorator.ServiceType.Name, decorator.DecoratorType.Name);
+        Log.Decorated(run.Logger, decorator.ServiceType.Name, decorator.DecoratorType.Name);
         return true;
     }
 }
