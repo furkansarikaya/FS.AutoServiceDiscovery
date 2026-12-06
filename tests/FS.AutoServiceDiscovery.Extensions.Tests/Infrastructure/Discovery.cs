@@ -1,6 +1,7 @@
 using FS.AutoServiceDiscovery.Extensions.Tests.Fixtures.Basic;
 using FS.AutoServiceDiscovery.Extensions.Tests.Fixtures.Conditional;
 using FS.AutoServiceDiscovery.Extensions.Tests.Fixtures.Decorators;
+using FS.AutoServiceDiscovery.Extensions.Tests.Fixtures.GenericAttributes;
 using FS.AutoServiceDiscovery.Extensions.Tests.Fixtures.Generics;
 using FS.AutoServiceDiscovery.Extensions.Tests.Fixtures.Scopes;
 using Xunit.Sdk;
@@ -38,6 +39,7 @@ public static class Fixture
     public static Assembly Decorators => DecoratorsFixture.Assembly;
     public static Assembly Conditional => ConditionalFixture.Assembly;
     public static Assembly Scopes => ScopesFixture.Assembly;
+    public static Assembly GenericAttributes => GenericAttributesFixture.Assembly;
 }
 
 public static class Discover

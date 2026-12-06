@@ -18,6 +18,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "FS.AutoServiceDiscovery.Ext
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "FS.AutoServiceDiscovery.Extensions.Tests", "tests\FS.AutoServiceDiscovery.Extensions.Tests\FS.AutoServiceDiscovery.Extensions.Tests.csproj", "{D86C1448-AD06-4210-8AB5-4AE18A784004}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "FS.AutoServiceDiscovery.Extensions.Tests.Fixtures.GenericAttributes", "tests\FS.AutoServiceDiscovery.Extensions.Tests.Fixtures.GenericAttributes\FS.AutoServiceDiscovery.Extensions.Tests.Fixtures.GenericAttributes.csproj", "{B61FC528-9FA5-4615-8D2D-D4EEDEE47592}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -112,6 +114,18 @@ Global
 		{D86C1448-AD06-4210-8AB5-4AE18A784004}.Release|x64.Build.0 = Release|Any CPU
 		{D86C1448-AD06-4210-8AB5-4AE18A784004}.Release|x86.ActiveCfg = Release|Any CPU
 		{D86C1448-AD06-4210-8AB5-4AE18A784004}.Release|x86.Build.0 = Release|Any CPU
+		{B61FC528-9FA5-4615-8D2D-D4EEDEE47592}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{B61FC528-9FA5-4615-8D2D-D4EEDEE47592}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{B61FC528-9FA5-4615-8D2D-D4EEDEE47592}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{B61FC528-9FA5-4615-8D2D-D4EEDEE47592}.Debug|x64.Build.0 = Debug|Any CPU
+		{B61FC528-9FA5-4615-8D2D-D4EEDEE47592}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{B61FC528-9FA5-4615-8D2D-D4EEDEE47592}.Debug|x86.Build.0 = Debug|Any CPU
+		{B61FC528-9FA5-4615-8D2D-D4EEDEE47592}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{B61FC528-9FA5-4615-8D2D-D4EEDEE47592}.Release|Any CPU.Build.0 = Release|Any CPU
+		{B61FC528-9FA5-4615-8D2D-D4EEDEE47592}.Release|x64.ActiveCfg = Release|Any CPU
+		{B61FC528-9FA5-4615-8D2D-D4EEDEE47592}.Release|x64.Build.0 = Release|Any CPU
+		{B61FC528-9FA5-4615-8D2D-D4EEDEE47592}.Release|x86.ActiveCfg = Release|Any CPU
+		{B61FC528-9FA5-4615-8D2D-D4EEDEE47592}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -124,5 +138,6 @@ Global
 		{B6D26161-BEF0-4804-A00B-91CB9C752925} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
 		{39012A6A-0E3F-4065-8B0D-4F2BB0D29906} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
 		{D86C1448-AD06-4210-8AB5-4AE18A784004} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
+		{B61FC528-9FA5-4615-8D2D-D4EEDEE47592} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
 	EndGlobalSection
 EndGlobal

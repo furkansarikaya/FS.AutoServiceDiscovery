@@ -63,7 +63,8 @@ namespace FS.AutoServiceDiscovery.Extensions.Diagnostics;
 /// <item><c>fs.auto_service_discovery.services.skipped</c> (counter, <c>{service}</c>):
 /// <c>fs.auto_service_discovery.skip.reason</c>, one of <c>type_excluded</c>, <c>type_not_included</c>,
 /// <c>profile_mismatch</c>, <c>test_excluded</c>, <c>condition_failed</c>, <c>generic_definition</c>,
-/// <c>no_service_type</c>, <c>invalid_decorator</c>, <c>decorator_target_missing</c>.</item>
+/// <c>no_service_type</c>, <c>invalid_decorator</c>, <c>decorator_target_missing</c>, <c>invalid_service_type</c>,
+/// <c>ambiguous_attribute</c> (see <see cref="Reporting.DiscoverySkipReason"/>).</item>
 /// <item><c>fs.auto_service_discovery.services.duplicates_prevented</c> (counter, <c>{service}</c>): registrations
 /// TryAdd left out because the service type was already registered.</item>
 /// <item><c>fs.auto_service_discovery.decorators.applied</c> (counter, <c>{decorator}</c>).</item>

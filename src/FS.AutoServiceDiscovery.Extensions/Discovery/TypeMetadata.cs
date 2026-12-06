@@ -30,9 +30,13 @@ internal sealed class TypeMetadata
     private TypeMetadata(Type type)
     {
         Type = type;
-        Decorator = type.GetCustomAttribute<DecoratorServiceAttribute>(inherit: false);
-        if (Decorator is not null)
+        // Attribute lookups include the generic forms (they derive from the plain ones). A class that carries two
+        // forms of the same attribute is ambiguous: GetCustomAttribute would throw, so read them all.
+        var decorators = type.GetCustomAttributes<DecoratorServiceAttribute>(inherit: false).ToArray();
+        if (decorators.Length > 0)
         {
+            Decorator = decorators[0];
+            IsAmbiguous = decorators.Length > 1;
             Kind = CandidateKind.Decorator;
         }
         else if (type.IsGenericTypeDefinition &&
@@ -41,9 +45,10 @@ internal sealed class TypeMetadata
             OpenGeneric = openGeneric;
             Kind = CandidateKind.OpenGeneric;
         }
-        else if (type.GetCustomAttribute<ServiceRegistrationAttribute>(inherit: false) is { } registration)
+        else if (type.GetCustomAttributes<ServiceRegistrationAttribute>(inherit: false).ToArray() is { Length: > 0 } registrations)
         {
-            Registration = registration;
+            Registration = registrations[0];
+            IsAmbiguous = registrations.Length > 1;
             Kind = CandidateKind.Service;
         }
 
@@ -57,6 +62,13 @@ internal sealed class TypeMetadata
     public CandidateKind? Kind { get; }
 
     public ServiceRegistrationAttribute? Registration { get; }
+
+    /// <summary>
+    /// True when the type carries both forms of <see cref="ServiceRegistrationAttribute"/> or both forms of
+    /// <see cref="DecoratorServiceAttribute"/>; <see cref="Registration"/>/<see cref="Decorator"/> is then one of them
+    /// and the type must not be registered.
+    /// </summary>
+    public bool IsAmbiguous { get; }
 
     public OpenGenericRegistrationAttribute? OpenGeneric { get; }
 

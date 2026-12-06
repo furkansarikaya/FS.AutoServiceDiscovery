@@ -29,6 +29,7 @@
         <ProjectReference Include="..\FS.AutoServiceDiscovery.Extensions.Tests.Fixtures.Decorators\FS.AutoServiceDiscovery.Extensions.Tests.Fixtures.Decorators.csproj" />
         <ProjectReference Include="..\FS.AutoServiceDiscovery.Extensions.Tests.Fixtures.Conditional\FS.AutoServiceDiscovery.Extensions.Tests.Fixtures.Conditional.csproj" />
         <ProjectReference Include="..\FS.AutoServiceDiscovery.Extensions.Tests.Fixtures.Scopes\FS.AutoServiceDiscovery.Extensions.Tests.Fixtures.Scopes.csproj" />
+        <ProjectReference Include="..\FS.AutoServiceDiscovery.Extensions.Tests.Fixtures.GenericAttributes\FS.AutoServiceDiscovery.Extensions.Tests.Fixtures.GenericAttributes.csproj" />
     </ItemGroup>
 
     <ItemGroup>

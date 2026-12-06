@@ -70,7 +70,7 @@ public class ServiceRegistrationAttribute : Attribute
     /// Gets or sets the explicit service type to register. 
     /// If not specified, the service type is determined by convention (I{ClassName} interface or implemented interfaces).
     /// </summary>
-    public Type? ServiceType { get; set; }
+    public virtual Type? ServiceType { get; set; }
     
     /// <summary>
     /// Gets or sets the profile for conditional registration (e.g., "Development", "Production").

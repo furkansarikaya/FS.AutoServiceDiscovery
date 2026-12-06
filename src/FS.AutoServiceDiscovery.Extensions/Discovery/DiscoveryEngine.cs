@@ -5,6 +5,7 @@ using FS.AutoServiceDiscovery.Extensions.Attributes;
 using FS.AutoServiceDiscovery.Extensions.Caching;
 using FS.AutoServiceDiscovery.Extensions.Configuration;
 using FS.AutoServiceDiscovery.Extensions.Diagnostics;
+using FS.AutoServiceDiscovery.Extensions.Reporting;
 using FS.AutoServiceDiscovery.Extensions.Validation;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -158,10 +159,17 @@ internal static class DiscoveryEngine
     private static void AddDecorator(TypeMetadata metadata, List<DiscoveredDecorator> decorators, DiscoveryRun run)
     {
         var attribute = metadata.Decorator!;
+        if (metadata.IsAmbiguous)
+        {
+            Log.AmbiguousAttribute(run.Logger, metadata.Type.Name, nameof(DecoratorServiceAttribute));
+            run.Skip(DiscoverySkipReason.AmbiguousAttribute);
+            return;
+        }
+
         if (!attribute.DecoratedServiceType.IsAssignableFrom(metadata.Type))
         {
             Log.InvalidDecorator(run.Logger, metadata.Type.Name, attribute.DecoratedServiceType.Name);
-            run.Skip("invalid_decorator");
+            run.Skip(DiscoverySkipReason.InvalidDecorator);
             return;
         }
 
@@ -175,7 +183,7 @@ internal static class DiscoveryEngine
         if (serviceType is null)
         {
             Log.NoOpenGenericServiceType(run.Logger, metadata.Type.Name);
-            run.Skip("no_service_type");
+            run.Skip(DiscoverySkipReason.NoServiceType);
             return;
         }
 
@@ -189,13 +197,35 @@ internal static class DiscoveryEngine
         if (metadata.Type.IsGenericTypeDefinition)
         {
             Log.GenericDefinitionSkipped(run.Logger, metadata.Type.Name);
-            run.Skip("generic_definition");
+            run.Skip(DiscoverySkipReason.GenericDefinition);
+            return;
+        }
+
+        if (metadata.IsAmbiguous)
+        {
+            Log.AmbiguousAttribute(run.Logger, metadata.Type.Name, nameof(ServiceRegistrationAttribute));
+            run.Skip(DiscoverySkipReason.AmbiguousAttribute);
             return;
         }
 
         IReadOnlyList<Type> serviceTypes = attribute.ServiceTypes is { Length: > 0 } explicitTypes
             ? explicitTypes
             : [ServiceTypeResolver.ResolveService(metadata, attribute.ServiceType, request.NamingConventions)];
+
+        // An explicit service type the class does not implement can never be resolved: the container rejects the
+        // descriptor when it is built. Skip the class here, as for a decorator, where it can be reported.
+        if (attribute.ServiceType is not null || attribute.ServiceTypes is { Length: > 0 })
+        {
+            foreach (var serviceType in serviceTypes)
+            {
+                if (serviceType.IsAssignableFrom(metadata.Type))
+                    continue;
+
+                Log.InvalidServiceType(run.Logger, metadata.Type.Name, serviceType.Name);
+                run.Skip(DiscoverySkipReason.InvalidServiceType);
+                return;
+            }
+        }
 
         services.Add(new DiscoveredService(metadata.Type, serviceTypes, attribute.Lifetime ?? request.Options.DefaultLifetime, attribute.Order, attribute.ServiceKey,
             attribute.UseTryAdd || request.Options.UseTryAddByDefault, attribute.Profile, attribute.IgnoreInTests, metadata.Conditions));
@@ -323,18 +353,18 @@ internal static class DiscoveryEngine
         {
             var type = metadata.Type;
             if (options.TypeExcludeFilters.Count > 0 && options.TypeExcludeFilters.Any(f => f(type)))
-                return Reject("type_excluded");
+                return Reject(DiscoverySkipReason.TypeExcluded);
 
             if (options.TypeIncludeFilters.Count > 0 && !options.TypeIncludeFilters.Any(f => f(type)))
-                return Reject("type_not_included");
+                return Reject(DiscoverySkipReason.TypeNotIncluded);
 
             if (!ProfileMatches(metadata.Profile, options.Profile))
-                return Reject("profile_mismatch");
+                return Reject(DiscoverySkipReason.ProfileMismatch);
 
             if (options.IsTestEnvironment && metadata.Registration is { IgnoreInTests: true })
-                return Reject("test_excluded");
+                return Reject(DiscoverySkipReason.TestExcluded);
 
-            return metadata.Conditions.Length == 0 || ConditionsHold(metadata) || Reject("condition_failed");
+            return metadata.Conditions.Length == 0 || ConditionsHold(metadata) || Reject(DiscoverySkipReason.ConditionFailed);
         }
 
         private bool ConditionsHold(TypeMetadata metadata)
@@ -361,7 +391,7 @@ internal static class DiscoveryEngine
             string.IsNullOrEmpty(activeProfile) || string.IsNullOrEmpty(profile) ||
             string.Equals(profile, activeProfile, StringComparison.OrdinalIgnoreCase);
 
-        private bool Reject(string reason)
+        private bool Reject(DiscoverySkipReason reason)
         {
             run.Skip(reason);
             return false;

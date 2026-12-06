@@ -37,6 +37,14 @@ internal static partial class Log
         Message = "'{ImplementationType}' is a generic type definition marked with [ServiceRegistration]. Skipping; use [OpenGenericRegistration] to register it as an open generic.")]
     public static partial void GenericDefinitionSkipped(ILogger logger, string implementationType);
 
+    [LoggerMessage(EventId = 106, Level = LogLevel.Warning,
+        Message = "'{ImplementationType}' carries both the plain and the generic form of [{Attribute}]. Skipping; keep one.")]
+    public static partial void AmbiguousAttribute(ILogger logger, string implementationType, string attribute);
+
+    [LoggerMessage(EventId = 107, Level = LogLevel.Warning,
+        Message = "'{ImplementationType}' does not implement its explicit service type '{ServiceType}'. Skipping.")]
+    public static partial void InvalidServiceType(ILogger logger, string implementationType, string serviceType);
+
     // ── 2xx assembly scan ──
 
     [LoggerMessage(EventId = 200, Level = LogLevel.Debug, Message = "Using cached scan of {AssemblyName} ({Count} candidate types)")]

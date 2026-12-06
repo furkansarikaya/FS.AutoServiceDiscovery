@@ -1,4 +1,5 @@
 using FS.AutoServiceDiscovery.Extensions.Diagnostics;
+using FS.AutoServiceDiscovery.Extensions.Reporting;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
@@ -73,7 +74,7 @@ internal static class ServiceRegistrar
         if (existing is null)
         {
             Log.DecoratorTargetMissing(run.Logger, decorator.DecoratorType.Name, decorator.ServiceType.Name);
-            run.Skip("decorator_target_missing");
+            run.Skip(DiscoverySkipReason.DecoratorTargetMissing);
             return false;
         }
 

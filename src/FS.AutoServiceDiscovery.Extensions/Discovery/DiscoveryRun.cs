@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Diagnostics.Metrics;
 using FS.AutoServiceDiscovery.Extensions.Configuration;
 using FS.AutoServiceDiscovery.Extensions.Diagnostics;
+using FS.AutoServiceDiscovery.Extensions.Reporting;
 using Microsoft.Extensions.Logging;
 using static FS.AutoServiceDiscovery.Extensions.Diagnostics.AutoServiceDiscoveryInstrumentation;
 
@@ -62,10 +63,10 @@ internal sealed class DiscoveryRun
         IMeterFactory? fallbackMeterFactory = null) => new(operation, options, assemblyCount, logger, fallbackMeterFactory);
 
     /// <summary>Counts a class left out of registration and records it with <paramref name="reason"/>.</summary>
-    public void Skip(string reason)
+    public void Skip(DiscoverySkipReason reason)
     {
         Skipped++;
-        Instruments.RecordSkipped(reason);
+        Instruments.RecordSkipped(reason.ToTag());
     }
 
     /// <summary>Ends the span with the counts and the outcome, records the duration, and returns it.</summary>
