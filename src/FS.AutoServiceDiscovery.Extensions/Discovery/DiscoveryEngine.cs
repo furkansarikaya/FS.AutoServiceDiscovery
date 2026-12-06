@@ -444,9 +444,7 @@ internal static class DiscoveryEngine
 
         private static ConditionalContext CreateConditionalContext(AutoServiceOptions options)
         {
-            var environmentName = Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT")
-                                  ?? Environment.GetEnvironmentVariable("DOTNET_ENVIRONMENT")
-                                  ?? (options.IsTestEnvironment ? "Testing" : "Production");
+            var environmentName = EnvironmentNames.Resolve(options.EnvironmentName, options.IsTestEnvironment, options.EnvironmentVariableReader);
             var context = new ConditionalContext(options.Configuration, environmentName);
             foreach (var (name, condition) in options.CustomConditions)
                 context.RegisterCustomCondition(name, () => condition(context));

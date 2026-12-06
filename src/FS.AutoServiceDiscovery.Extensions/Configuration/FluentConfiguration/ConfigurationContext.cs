@@ -43,6 +43,10 @@ public class ConfigurationContext
     /// The environment name is a fundamental piece of context that influences many configuration
     /// decisions. Different environments often require different service implementations,
     /// different caching strategies, or different logging levels.
+    ///
+    /// The fluent configuration sets it: the name given to <c>WithEnvironment</c>, else <c>ASPNETCORE_ENVIRONMENT</c>,
+    /// else <c>DOTNET_ENVIRONMENT</c>, else <c>Testing</c> (<c>ForTestEnvironment</c>) or <c>Production</c>, the same
+    /// name <c>[ConditionalService]</c> conditions see. A context you create yourself leaves it null.
     /// </summary>
     public string? Environment { get; set; }
 

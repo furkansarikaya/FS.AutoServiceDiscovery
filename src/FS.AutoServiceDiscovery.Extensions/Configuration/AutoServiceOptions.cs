@@ -40,6 +40,17 @@ public class AutoServiceOptions
     /// Default is false.
     /// </summary>
     public bool IsTestEnvironment { get; set; } = false;
+
+    /// <summary>
+    /// Gets or sets the environment name <c>[ConditionalService]</c> conditions see
+    /// (<see cref="Attributes.IConditionalContext.Environment"/>). When null (the default) it is the value of the
+    /// <c>ASPNETCORE_ENVIRONMENT</c> variable, else <c>DOTNET_ENVIRONMENT</c>, else <c>Testing</c> when
+    /// <see cref="IsTestEnvironment"/> is set, else <c>Production</c>. Fluent <c>WithEnvironment(name)</c> sets it.
+    /// </summary>
+    public string? EnvironmentName { get; set; }
+
+    /// <summary>Reads environment variables for <see cref="EnvironmentName"/>; tests replace it instead of changing the process environment.</summary>
+    internal Func<string, string?>? EnvironmentVariableReader { get; set; }
     
     /// <summary>
     /// Gets or sets whether discovery writes log messages (to <see cref="LoggerFactory"/>, or else to an

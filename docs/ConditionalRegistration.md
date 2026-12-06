@@ -68,8 +68,9 @@ Attribute arguments cannot be lambdas, so there is no expression form; the 10.x
 | `EvaluateCustomCondition(name)` | Runs a named condition from `AutoServiceOptions.CustomConditions` (false when unknown) |
 | `CustomProperties` | A dictionary for your own data |
 
-The environment name is `ASPNETCORE_ENVIRONMENT`, else `DOTNET_ENVIRONMENT`, else `Testing` when
-`IsTestEnvironment` is set, else `Production`.
+The environment name is `AutoServiceOptions.EnvironmentName` when set (fluent `WithEnvironment(name)`), else
+`ASPNETCORE_ENVIRONMENT`, else `DOTNET_ENVIRONMENT`, else `Testing` when `IsTestEnvironment` is set, else
+`Production`. Fluent `When(context => context.Environment == ...)` sees the same name.
 
 ## Custom conditions
 

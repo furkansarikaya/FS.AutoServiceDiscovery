@@ -45,6 +45,8 @@ public class FluentAutoServiceConfiguration : IFluentAutoServiceConfiguration
     private Action<Reporting.DiscoveryReport>? _onDiscoveryCompleted;
     private bool _isTestEnvironment;
     private IConfiguration? _configuration;
+    private string? _environment;
+    private Func<string, string?>? _environmentVariableReader;
 
     /// <summary>
     /// Gets the configuration context that provides runtime information for configuration decisions.
@@ -64,6 +66,18 @@ public class FluentAutoServiceConfiguration : IFluentAutoServiceConfiguration
     {
         _timeProvider = timeProvider ?? TimeProvider.System;
         Context = new ConfigurationContext { CreatedAt = _timeProvider.GetUtcNow().UtcDateTime };
+        UpdateContext();
+    }
+
+    /// <summary>Reads the environment variables <see cref="ConfigurationContext.Environment"/> defaults to; tests replace it instead of changing the process environment.</summary>
+    internal Func<string, string?>? EnvironmentVariableReader
+    {
+        get => _environmentVariableReader;
+        set
+        {
+            _environmentVariableReader = value;
+            UpdateContext();
+        }
     }
 
     /// <summary>
@@ -480,6 +494,21 @@ public class FluentAutoServiceConfiguration : IFluentAutoServiceConfiguration
     }
 
     /// <summary>
+    /// Sets the environment name, overriding the environment variables (see
+    /// <see cref="IFluentAutoServiceConfiguration.WithEnvironment"/>).
+    /// </summary>
+    /// <param name="environment">The environment name, for example <c>"Staging"</c>.</param>
+    /// <returns>The configuration instance for method chaining.</returns>
+    public IFluentAutoServiceConfiguration WithEnvironment(string environment)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(environment);
+
+        _environment = environment;
+        UpdateContext();
+        return this;
+    }
+
+    /// <summary>
     /// Provides an IConfiguration instance for conditional service registration.
     /// This configuration will be used to evaluate ConditionalServiceAttribute requirements
     /// and other configuration-based conditions.
@@ -536,6 +565,8 @@ public class FluentAutoServiceConfiguration : IFluentAutoServiceConfiguration
         {
             Profile = activeProfile,
             IsTestEnvironment = _isTestEnvironment,
+            EnvironmentName = _environment,
+            EnvironmentVariableReader = _environmentVariableReader,
             EnableLogging = _enableLogging,
             LoggerFactory = _loggerFactory,
             TimeProvider = _timeProvider,
@@ -569,6 +600,7 @@ public class FluentAutoServiceConfiguration : IFluentAutoServiceConfiguration
     {
         Context.Configuration = _configuration;
         Context.IsTestEnvironment = _isTestEnvironment;
+        Context.Environment = EnvironmentNames.Resolve(_environment, _isTestEnvironment, _environmentVariableReader);
         Context.ActiveProfile = _profileResolver?.Invoke(Context) ?? _profile;
         Context.SetProperty("AssemblyCount", _assemblies.Count);
         Context.SetProperty("HasTypeFilters", _typeFilters.Count != 0 || _includeFilters.Count != 0);

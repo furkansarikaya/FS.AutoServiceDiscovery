@@ -571,6 +571,20 @@ public class FluentAutoServiceConfigurationBuilder
     }
 
     /// <summary>
+    /// Sets the environment name, overriding <c>ASPNETCORE_ENVIRONMENT</c> / <c>DOTNET_ENVIRONMENT</c>: it is
+    /// <see cref="ConfigurationContext.Environment"/> in <c>When(...)</c> conditions and validation rules, and the
+    /// environment <c>[ConditionalService]</c> conditions see.
+    /// </summary>
+    /// <param name="environment">The environment name, for example <c>"Staging"</c>.</param>
+    /// <returns>This builder instance for method chaining.</returns>
+    /// <exception cref="ArgumentException"><paramref name="environment"/> is null, empty or white space.</exception>
+    public FluentAutoServiceConfigurationBuilder WithEnvironment(string environment)
+    {
+        _configuration.WithEnvironment(environment);
+        return this;
+    }
+
+    /// <summary>
     /// Provides an IConfiguration instance for conditional service registration.
     /// This configuration will be used to evaluate ConditionalServiceAttribute requirements
     /// and other configuration-based conditions.

@@ -48,6 +48,7 @@ Nothing happens until `Apply()`, which validates the configuration, runs discove
 | `WithMeterFactory(IMeterFactory)` | Meter isolation, see [Telemetry](Telemetry.md) |
 | `OnDiscoveryCompleted(Action<DiscoveryReport>)` | See [Discovery report](DiscoveryReport.md) |
 | `ForTestEnvironment(bool = true)` | `IsTestEnvironment` |
+| `WithEnvironment(string)` | Environment name for `When` and `[ConditionalService]`; overrides the environment variables |
 | `WithConfiguration(IConfiguration)` | Configuration for conditions and `When` |
 | `WithValidation(Func<ConfigurationContext, ConfigurationValidationResult>)` | Your own validation rule, run by `Apply()` |
 | `WithScopeValidation(bool throwOnViolation = false)` | See [Scope validation](ScopeValidation.md) |
@@ -73,9 +74,21 @@ All `When` conditions are evaluated once against the final context. If any is fa
 the [report](DiscoveryReport.md) says `DiscoverySkipped`. The key/value form compares case-insensitively.
 For per-class conditions use [`[ConditionalService]`](ConditionalRegistration.md).
 
-`ConfigurationContext` offers `Configuration`, `ServiceCollection`, `IsTestEnvironment`, `ActiveProfile`,
+`ConfigurationContext` offers `Configuration`, `ServiceCollection`, `Environment`, `IsTestEnvironment`, `ActiveProfile`,
 `GetConfigurationValue<T>(key, default)`, `HasConfigurationValue(key)` and a property bag
 (`SetProperty` / `GetProperty<T>`).
+
+`Environment` is the name given to `WithEnvironment`, else `ASPNETCORE_ENVIRONMENT`, else `DOTNET_ENVIRONMENT`, else
+`Testing` after `ForTestEnvironment()`, else `Production`: the same name `[ConditionalService]` conditions see (see
+[Conditional registration](ConditionalRegistration.md#the-context)).
+
+```csharp
+services.ConfigureAutoServices()
+    .FromAssemblies(typeof(Program).Assembly)
+    .WithEnvironment("Staging")                              // optional: defaults to the environment variables
+    .When(context => context.Environment == "Staging")
+    .Apply();
+```
 
 ## Validation
 

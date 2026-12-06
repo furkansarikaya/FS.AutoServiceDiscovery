@@ -261,6 +261,17 @@ public interface IFluentAutoServiceConfiguration
     IFluentAutoServiceConfiguration ForTestEnvironment(bool isTestEnvironment = true);
 
     /// <summary>
+    /// Sets the environment name, overriding the environment variables: <see cref="ConfigurationContext.Environment"/>
+    /// (seen by <c>When(...)</c> and validation rules) and the environment <c>[ConditionalService]</c> conditions see
+    /// (<see cref="AutoServiceOptions.EnvironmentName"/>). Without it the name comes from <c>ASPNETCORE_ENVIRONMENT</c>,
+    /// else <c>DOTNET_ENVIRONMENT</c>, else <c>Testing</c> (see <see cref="ForTestEnvironment"/>) or <c>Production</c>.
+    /// </summary>
+    /// <param name="environment">The environment name, for example <c>"Staging"</c>.</param>
+    /// <returns>The configuration instance for method chaining.</returns>
+    /// <exception cref="ArgumentException"><paramref name="environment"/> is null, empty or white space.</exception>
+    IFluentAutoServiceConfiguration WithEnvironment(string environment);
+
+    /// <summary>
     /// Provides an IConfiguration instance for conditional service registration.
     /// This configuration will be used to evaluate ConditionalServiceAttribute requirements
     /// and other configuration-based conditions.
