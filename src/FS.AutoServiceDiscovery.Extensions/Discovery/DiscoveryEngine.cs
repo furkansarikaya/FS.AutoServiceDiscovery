@@ -51,6 +51,9 @@ internal static class DiscoveryEngine
     internal const string LoggerCategory = "FS.AutoServiceDiscovery";
     internal const string PluginLoggerCategory = "FS.AutoServiceDiscovery.Plugins";
 
+    internal const string SkippedMessage =
+        "Service discovery skipped: a When(...) condition of the fluent configuration is not satisfied.";
+
     /// <summary>Process-wide scan cache used when no other cache is configured.</summary>
     internal static readonly MemoryAssemblyScanCache DefaultCache = new();
 
@@ -65,6 +68,12 @@ internal static class DiscoveryEngine
         activity?.SetTag("assembly.count", request.Assemblies.Count);
 
         var logger = CreateLogger(services, options, LoggerCategory);
+        if (options.SkipDiscovery)
+        {
+            logger.LogInformation(SkippedMessage);
+            return services;
+        }
+
         var discovery = Discover(request, logger);
 
         var serviceList = discovery.Services;
@@ -104,6 +113,9 @@ internal static class DiscoveryEngine
         if (options.MaxDegreeOfParallelism is < 1)
             throw new ArgumentOutOfRangeException(nameof(options), options.MaxDegreeOfParallelism,
                 $"{nameof(AutoServiceOptions.MaxDegreeOfParallelism)} must be at least 1.");
+
+        if (options.SkipDiscovery)
+            return new DiscoveryResult([], [], []);
 
         var cache = options.EnablePerformanceOptimizations ? options.CustomCache ?? request.DefaultCache : null;
         var scans = AssemblyScanner.Scan(request.Assemblies, cache, options.EnableParallelProcessing,

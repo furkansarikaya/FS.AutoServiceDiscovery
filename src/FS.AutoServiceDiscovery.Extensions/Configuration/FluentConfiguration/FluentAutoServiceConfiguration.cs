@@ -190,13 +190,12 @@ public class FluentAutoServiceConfiguration : IFluentAutoServiceConfiguration
     }
 
     /// <summary>
-    /// Adds a conditional constraint that must be satisfied for discovery to proceed.
-    /// This method enables complex conditional logic for service registration based on
-    /// runtime conditions, configuration values, or other dynamic factors.
+    /// Adds a condition that must be satisfied for discovery to proceed. Conditions are combined with AND and
+    /// evaluated once, when the options are built (<see cref="BuildOptions"/>, i.e. on <c>Apply()</c>), against the
+    /// final <see cref="Context"/>; if any is false, nothing is registered.
     /// </summary>
     /// <param name="condition">
-    /// A predicate function that receives the configuration context and returns true
-    /// if the condition is satisfied. If false, affected services will be excluded.
+    /// A predicate that receives the configuration context and returns true if discovery should proceed.
     /// </param>
     /// <returns>The configuration instance for method chaining.</returns>
     public IFluentAutoServiceConfiguration When(Func<ConfigurationContext, bool> condition)
@@ -491,7 +490,9 @@ public class FluentAutoServiceConfiguration : IFluentAutoServiceConfiguration
             EnableParallelProcessing = _performanceOptimizations,
             EnablePerformanceMetrics = _performanceOptimizations,
             TypeExcludeFilters = new List<Func<Type, bool>>(_typeFilters),
-            TypeIncludeFilters = new List<Func<Type, bool>>(_includeFilters)
+            TypeIncludeFilters = new List<Func<Type, bool>>(_includeFilters),
+            // When(...) conditions gate the whole discovery (AND): evaluated once, against the final context.
+            SkipDiscovery = !_conditions.TrueForAll(condition => condition(Context))
         };
 
         return options;

@@ -140,4 +140,10 @@ public class AutoServiceOptions
     /// Primarily used by the Fluent API.
     /// </summary>
     public List<Func<Type, bool>> TypeIncludeFilters { get; set; } = [];
+
+    /// <summary>
+    /// Set by the fluent configuration when one of its <c>When(...)</c> conditions is not satisfied: discovery then
+    /// registers nothing (attribute discovery and plugins alike).
+    /// </summary>
+    internal bool SkipDiscovery { get; set; }
 }

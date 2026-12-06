@@ -82,7 +82,7 @@ public class OptimizedDiscoveryService : IOptimizedDiscoveryService
             result.AllDiscoveredServices.AddRange(discovery.Services.SelectMany(s => s.ToInfos()));
             result.AllDiscoveredServices.AddRange(discovery.Decorators.Select(d => d.ToInfo()));
 
-            if (_pluginCoordinator.GetRegisteredPlugins().Any())
+            if (!options.SkipDiscovery && _pluginCoordinator.GetRegisteredPlugins().Any())
             {
                 var pluginResult = _pluginCoordinator.ExecutePlugins(assemblyList, options);
                 result.PluginExecutionResult = pluginResult;

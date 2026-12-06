@@ -82,13 +82,12 @@ public interface IFluentAutoServiceConfiguration
     IFluentAutoServiceConfiguration WithProfile(Func<ConfigurationContext, string> profileResolver);
 
     /// <summary>
-    /// Adds a conditional constraint that must be satisfied for discovery to proceed.
-    /// This method enables complex conditional logic for service registration based on
-    /// runtime conditions, configuration values, or other dynamic factors.
+    /// Adds a condition that must be satisfied for discovery to proceed. Conditions are combined with AND and
+    /// evaluated once, when the options are built, against the final <see cref="Context"/>; if any is false,
+    /// nothing is registered.
     /// </summary>
     /// <param name="condition">
-    /// A predicate function that receives the configuration context and returns true
-    /// if the condition is satisfied. If false, affected services will be excluded.
+    /// A predicate that receives the configuration context and returns true if discovery should proceed.
     /// </param>
     /// <returns>The configuration instance for method chaining.</returns>
     IFluentAutoServiceConfiguration When(Func<ConfigurationContext, bool> condition);

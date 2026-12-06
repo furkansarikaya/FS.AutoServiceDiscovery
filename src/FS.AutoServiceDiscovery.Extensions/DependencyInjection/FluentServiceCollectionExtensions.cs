@@ -338,12 +338,11 @@ public class FluentAutoServiceConfigurationBuilder
     }
 
     /// <summary>
-    /// Adds a conditional constraint that must be satisfied for discovery to proceed.
-    /// This method enables complex conditional logic for service registration.
+    /// Adds a condition that must be satisfied for discovery to proceed. Conditions are combined with AND and
+    /// evaluated once in <see cref="Apply"/>; if any is false, nothing is registered.
     /// </summary>
     /// <param name="condition">
-    /// A predicate function that receives the configuration context and returns true
-    /// if the condition is satisfied.
+    /// A predicate that receives the configuration context and returns true if discovery should proceed.
     /// </param>
     /// <returns>This builder instance for method chaining.</returns>
     public FluentAutoServiceConfigurationBuilder When(Func<ConfigurationContext, bool> condition)
@@ -353,8 +352,8 @@ public class FluentAutoServiceConfigurationBuilder
     }
 
     /// <summary>
-    /// Adds a conditional constraint based on a simple configuration value check.
-    /// This is a convenience method for the common scenario of checking configuration values.
+    /// Adds a condition that the configuration value at <paramref name="configurationKey"/> equals
+    /// <paramref name="expectedValue"/> (case-insensitive). See <see cref="When(Func{ConfigurationContext, bool})"/>.
     /// </summary>
     /// <param name="configurationKey">The configuration key to check.</param>
     /// <param name="expectedValue">The expected value for the configuration key.</param>
