@@ -141,13 +141,28 @@ public sealed class PluginDiscoveryTests
     }
 
     [Fact]
-    public void Generic_overload_resolves_the_plugin_and_registers_its_services()
+    public void Generic_overload_creates_the_plugin_and_registers_its_services()
     {
         var services = new ServiceCollection();
 
         services.AddAutoServicesWithPlugin<StaticPlugin>(null, Fixture.Basic);
 
         Assert.Equal(typeof(PluginServiceC), Assert.Single(services.For<IPluginService>()).ImplementationType);
+    }
+
+    [Fact]
+    public void Generic_overload_does_not_register_the_plugin_or_touch_existing_registrations()
+    {
+        var factoryCalls = 0;
+        var services = new ServiceCollection();
+        services.AddSingleton<IDisposable>(_ => { factoryCalls++; return new MemoryStream(); });
+        var before = services.ToArray();
+
+        services.AddAutoServicesWithPlugin<StaticPlugin>(o => o.EnableScopeValidation = true, NoAttributedTypes);
+
+        Assert.Empty(services.For<StaticPlugin>());
+        Assert.Equal(before, services.Take(before.Length));
+        Assert.Equal(0, factoryCalls);
     }
 
     // ── Plugins go through the same pipeline as attribute discovery ──

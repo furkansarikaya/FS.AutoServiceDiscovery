@@ -109,45 +109,25 @@ public static class PluginServiceCollectionExtensions
     }
 
     /// <summary>
-    /// Registers a plugin type that will be instantiated and used for service discovery.
-    /// This method provides a convenient way to register plugins using dependency injection,
-    /// allowing plugins to have their own dependencies injected during construction.
-    /// 
-    /// This approach is particularly useful when plugins need access to configuration,
-    /// logging, or other services during their operation. The plugin will be constructed
-    /// using the service provider, allowing for full dependency injection support.
+    /// Discovers services with a plugin of type <typeparamref name="TPlugin"/>, created with its public parameterless
+    /// constructor. Neither the plugin nor anything else is resolved from <paramref name="services"/>: no service
+    /// provider is built during registration. A plugin that needs dependencies is created by the caller and passed to
+    /// <see cref="AddAutoServicesWithPlugin(IServiceCollection, IServiceDiscoveryPlugin, Action{AutoServiceOptions}?, Assembly[])"/>.
     /// </summary>
-    /// <typeparam name="TPlugin">
-    /// The type of plugin to register. Must implement IServiceDiscoveryPlugin and have
-    /// a constructor that can be satisfied by the dependency injection container.
-    /// </typeparam>
-    /// <param name="services">The service collection to register the plugin with.</param>
+    /// <typeparam name="TPlugin">The plugin type.</typeparam>
+    /// <param name="services">The service collection to register the discovered services with.</param>
     /// <param name="configureOptions">Optional configuration for the discovery process.</param>
-    /// <param name="assemblies">The assemblies to scan for services.</param>
+    /// <param name="assemblies">The assemblies to scan. If none are given, the calling assembly is scanned.</param>
     /// <returns>The service collection for method chaining.</returns>
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static IServiceCollection AddAutoServicesWithPlugin<TPlugin>(
         this IServiceCollection services,
         Action<AutoServiceOptions>? configureOptions = null,
         params Assembly[] assemblies)
-        where TPlugin : class, IServiceDiscoveryPlugin
+        where TPlugin : class, IServiceDiscoveryPlugin, new()
     {
         ArgumentNullException.ThrowIfNull(assemblies);
-        if (assemblies.Length == 0)
-        {
-            assemblies = [Assembly.GetCallingAssembly()];
-        }
-
-        // Register the plugin type if not already registered
-        if (services.All(s => s.ServiceType != typeof(TPlugin)))
-        {
-            services.AddTransient<TPlugin>();
-        }
-
-        // Build a temporary service provider to resolve the plugin
-        var tempServiceProvider = services.BuildServiceProvider();
-        var plugin = tempServiceProvider.GetRequiredService<TPlugin>();
-
-        return AddAutoServicesWithPluginsCore(services, [plugin], configureOptions, assemblies);
+        return AddAutoServicesWithPluginsCore(services, [new TPlugin()], configureOptions,
+            assemblies.Length == 0 ? [Assembly.GetCallingAssembly()] : assemblies);
     }
 }
