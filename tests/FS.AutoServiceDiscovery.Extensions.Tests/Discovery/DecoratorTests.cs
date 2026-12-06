@@ -98,6 +98,39 @@ public sealed class DecoratorTests
     }
 
     [Theory, BothPaths]
+    public void Decorator_wraps_the_non_keyed_registration_and_leaves_keyed_ones_alone(DiscoveryPath path)
+    {
+        var plain = new ManualClock();
+        var keyed = new ManualClock();
+        var services = new ServiceCollection();
+        services.AddSingleton<IExternalClock>(plain);
+        services.AddKeyedSingleton<IExternalClock>("utc", keyed);
+
+        services.AddAutoServices(path, Fixture.Decorators);
+
+        var descriptors = services.For<IExternalClock>().ToList();
+        Assert.Equal(2, descriptors.Count);
+        Assert.Same(keyed, Assert.Single(descriptors, d => d.IsKeyedService).KeyedImplementationInstance);
+        using var provider = services.BuildStrict();
+        Assert.Same(plain, Assert.IsType<TracingClock>(provider.GetRequiredService<IExternalClock>()).Inner);
+        Assert.Same(keyed, provider.GetRequiredKeyedService<IExternalClock>("utc"));
+    }
+
+    [Theory, BothPaths]
+    public void Decorator_with_only_a_keyed_registration_is_skipped(DiscoveryPath path)
+    {
+        var keyed = new ManualClock();
+        var services = new ServiceCollection();
+        services.AddKeyedSingleton<IExternalClock>("utc", keyed);
+
+        services.AddAutoServices(path, Fixture.Decorators);
+
+        var descriptor = Assert.Single(services.For<IExternalClock>());
+        Assert.True(descriptor.IsKeyedService);
+        Assert.Same(keyed, descriptor.KeyedImplementationInstance);
+    }
+
+    [Theory, BothPaths]
     public void Decorator_wraps_a_registration_made_before_discovery_by_instance(DiscoveryPath path)
     {
         var clock = new ManualClock();

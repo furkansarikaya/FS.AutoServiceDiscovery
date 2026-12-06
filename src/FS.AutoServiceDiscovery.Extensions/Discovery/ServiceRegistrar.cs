@@ -54,12 +54,14 @@ internal static class ServiceRegistrar
     }
 
     /// <summary>
-    /// Replaces the registration of <see cref="DiscoveredDecorator.ServiceType"/> with one that wraps it in the
-    /// decorator, keeping its lifetime. Returns false (with a warning) when there is nothing to decorate.
+    /// Replaces the last non-keyed registration of <see cref="DiscoveredDecorator.ServiceType"/> with one that wraps it
+    /// in the decorator, keeping its lifetime and position. Returns false (with a warning) when there is nothing to decorate.
     /// </summary>
     public static bool Decorate(IServiceCollection services, DiscoveredDecorator decorator, ILogger logger)
     {
-        var existing = services.LastOrDefault(d => d.ServiceType == decorator.ServiceType);
+        // Only the non-keyed registration is decorated: keyed registrations are separate services, and replacing
+        // one with a non-keyed decorated descriptor would drop the key.
+        var existing = services.LastOrDefault(d => d.ServiceType == decorator.ServiceType && !d.IsKeyedService);
         if (existing is null)
         {
             logger.LogWarning("Cannot apply decorator '{DecoratorType}': no existing registration for '{ServiceType}'.",
