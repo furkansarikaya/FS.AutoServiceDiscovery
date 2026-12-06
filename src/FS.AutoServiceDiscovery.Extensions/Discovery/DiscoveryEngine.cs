@@ -264,6 +264,7 @@ internal static class DiscoveryEngine
         pluginDecorators = [];
 
         Log.PluginDiscoveryStarting(logger, request.Plugins.Count, request.Assemblies.Count);
+        var filter = new CandidateFilter(options, run);
 
         foreach (var plugin in request.Plugins.OrderBy(p => p.Priority).ThenBy(p => p.Name, StringComparer.Ordinal))
         {
@@ -300,8 +301,11 @@ internal static class DiscoveryEngine
             if (!validation.IsValid)
                 throw new InvalidOperationException($"Plugin '{plugin.Name}' validation failed: {string.Join("; ", validation.Errors)}");
 
-            allServices.AddRange(discovered);
-            foreach (var info in discovered)
+            // What a plugin returns is filtered like an attributed class (type filters, profile, tests, conditions); later
+            // plugins only see what will be registered.
+            var accepted = discovered.Where(filter.Accepts).ToList();
+            allServices.AddRange(accepted);
+            foreach (var info in accepted)
             {
                 if (info.IsDecorator)
                     pluginDecorators.Add(new DiscoveredDecorator(info.ImplementationType, info.DecoratedServiceType ?? info.ServiceType, info.Order, info.Profile));
@@ -310,6 +314,17 @@ internal static class DiscoveryEngine
                         info.ServiceKey, info.UseTryAdd || options.UseTryAddByDefault, info.Profile, info.IgnoreInTests, info.ConditionalAttributes, ServiceTypeRule.Plugin));
             }
         }
+    }
+
+    /// <summary>
+    /// Applies the candidate filter to what plugins returned (for callers that run plugins themselves, such as
+    /// <see cref="Performance.OptimizedDiscoveryService"/>); skipped services are counted and reported on <paramref name="run"/>.
+    /// </summary>
+    public static List<ServiceRegistrationInfo> FilterPluginServices(IEnumerable<ServiceRegistrationInfo> discovered, AutoServiceOptions options,
+        DiscoveryRun run)
+    {
+        var filter = new CandidateFilter(options, run);
+        return discovered.Where(filter.Accepts).ToList();
     }
 
     private static void LogValidation(ILogger logger, string pluginName, PluginValidationResult result)
@@ -373,28 +388,34 @@ internal static class DiscoveryEngine
     {
         private IConditionalContext? _conditionalContext;
 
-        public bool Accepts(TypeMetadata metadata)
+        public bool Accepts(TypeMetadata metadata) =>
+            Accepts(metadata.Type, metadata.Profile, metadata.Registration is { IgnoreInTests: true }, metadata.Conditions);
+
+        /// <summary>The same rules for a service a plugin returned: its <see cref="ServiceRegistrationInfo"/> carries the same data.</summary>
+        public bool Accepts(ServiceRegistrationInfo info) =>
+            Accepts(info.ImplementationType, info.Profile, info.IgnoreInTests, info.ConditionalAttributes);
+
+        private bool Accepts(Type type, string? profile, bool ignoreInTests, ConditionalServiceAttribute[] conditions)
         {
-            var type = metadata.Type;
             if (options.TypeExcludeFilters.Count > 0 && options.TypeExcludeFilters.Any(f => f(type)))
                 return Reject(type, DiscoverySkipReason.TypeExcluded);
 
             if (options.TypeIncludeFilters.Count > 0 && !options.TypeIncludeFilters.Any(f => f(type)))
                 return Reject(type, DiscoverySkipReason.TypeNotIncluded);
 
-            if (!ProfileMatches(metadata.Profile, options.Profile))
+            if (!ProfileMatches(profile, options.Profile))
                 return Reject(type, DiscoverySkipReason.ProfileMismatch);
 
-            if (options.IsTestEnvironment && metadata.Registration is { IgnoreInTests: true })
+            if (options.IsTestEnvironment && ignoreInTests)
                 return Reject(type, DiscoverySkipReason.TestExcluded);
 
-            return metadata.Conditions.Length == 0 || ConditionsHold(metadata) || Reject(type, DiscoverySkipReason.ConditionFailed);
+            return conditions.Length == 0 || ConditionsHold(type, conditions) || Reject(type, DiscoverySkipReason.ConditionFailed);
         }
 
-        private bool ConditionsHold(TypeMetadata metadata)
+        private bool ConditionsHold(Type type, ConditionalServiceAttribute[] conditions)
         {
             _conditionalContext ??= CreateConditionalContext(options);
-            foreach (var condition in metadata.Conditions)
+            foreach (var condition in conditions)
             {
                 try
                 {
@@ -403,7 +424,7 @@ internal static class DiscoveryEngine
                 }
                 catch (Exception ex)
                 {
-                    Log.ConditionFailed(run.Logger, ex, metadata.Type.Name);
+                    Log.ConditionFailed(run.Logger, ex, type.Name);
                     return false;
                 }
             }

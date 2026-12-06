@@ -18,7 +18,7 @@ Implement `IServiceDiscoveryPlugin` (namespace `FS.AutoServiceDiscovery.Extensio
 
 Registrations are `ServiceRegistrationInfo` objects: `ServiceType`, `ImplementationType`, `Lifetime`, `Order`,
 `ServiceKey`, `UseTryAdd`, `IsDecorator`, `DecoratedServiceType` (and `Profile`, `IgnoreInTests`,
-`ConditionalAttributes`, which are informational for plugin results, see below). Validation returns a
+`ConditionalAttributes`, which are evaluated like the attributes of the same names, see below). Validation returns a
 `PluginValidationResult`: `Success()`, `Failure(message)`, `SuccessWithWarnings(...)`, `AddError`, `AddWarning`,
 `AddInformation`.
 
@@ -87,9 +87,15 @@ are applied as [decorators](DecoratorPattern.md) (`DecoratedServiceType` names t
 `ServiceType`), and [scope validation](ScopeValidation.md) covers them. They appear in the
 [report](DiscoveryReport.md) with rule `Plugin`.
 
-Profile, `IgnoreInTests` and `[ConditionalService]` are **not** applied to plugin results; the plugin receives the
-`AutoServiceOptions` and decides for itself. Fluent `When(...)` conditions still gate plugins: nothing runs when they
-are not satisfied.
+Plugin results are filtered like attributed classes, after the plugin's validation and before registration:
+the options' type include/exclude filters (on `ImplementationType`), the active `Profile` (a result with no `Profile`,
+or no active profile, always matches), `IgnoreInTests` when `IsTestEnvironment` is set, and every entry of
+`ConditionalAttributes` (a condition that throws counts as false and logs a warning). A skipped result is not
+registered, is not shown to later plugins, and is counted with the same skip reason (`type_excluded`,
+`type_not_included`, `profile_mismatch`, `test_excluded`, `condition_failed`) in the [report](DiscoveryReport.md),
+the logs and [telemetry](Telemetry.md). This also holds for `IOptimizedDiscoveryService`. A plugin can still read the
+`AutoServiceOptions` it receives and decide for itself. Fluent `When(...)` conditions gate plugins as a whole: nothing
+runs when they are not satisfied.
 
 ## Errors
 

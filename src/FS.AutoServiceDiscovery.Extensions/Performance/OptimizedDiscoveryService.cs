@@ -110,16 +110,18 @@ public class OptimizedDiscoveryService : IOptimizedDiscoveryService
             result.AllDiscoveredServices.AddRange(discovery.Services.SelectMany(s => s.ToInfos()));
             result.AllDiscoveredServices.AddRange(discovery.Decorators.Select(d => d.ToInfo()));
 
+            IReadOnlyList<ServiceRegistrationInfo> acceptedPluginServices = [];
             if (!options.SkipDiscovery && _pluginCoordinator.GetRegisteredPlugins().Any())
             {
                 var pluginResult = _pluginCoordinator.ExecutePlugins(assemblyList, options);
                 result.PluginExecutionResult = pluginResult;
-                result.AllDiscoveredServices.AddRange(pluginResult.AllDiscoveredServices);
+                acceptedPluginServices = DiscoveryEngine.FilterPluginServices(pluginResult.AllDiscoveredServices, options, run);
+                result.AllDiscoveredServices.AddRange(acceptedPluginServices);
             }
 
             run.Discovered = result.AllDiscoveredServices.Count;
             var elapsed = run.Complete(options.SkipDiscovery ? AutoServiceDiscoveryInstrumentation.Skipped : AutoServiceDiscoveryInstrumentation.Success);
-            report = BuildReport(run, discovery, result.PluginExecutionResult, elapsed, options.SkipDiscovery);
+            report = BuildReport(run, discovery, acceptedPluginServices, elapsed, options.SkipDiscovery);
             result.IsSuccessful = true;
             result.TotalExecutionTime = _timeProvider.GetElapsedTime(start);
             _metricsCollector.RecordServiceRegistration(result.AllDiscoveredServices.Count, result.TotalExecutionTime, 0);
@@ -145,7 +147,7 @@ public class OptimizedDiscoveryService : IOptimizedDiscoveryService
     }
 
     /// <summary>The report of a discovery that registers nothing: what a registration would add, plus plugin services.</summary>
-    private static DiscoveryReport? BuildReport(DiscoveryRun run, DiscoveryResult discovery, PluginExecutionResult? plugins, TimeSpan elapsed,
+    private static DiscoveryReport? BuildReport(DiscoveryRun run, DiscoveryResult discovery, IReadOnlyList<ServiceRegistrationInfo> pluginServices, TimeSpan elapsed,
         bool skipped)
     {
         if (run.Report is not { } builder)
@@ -160,16 +162,13 @@ public class OptimizedDiscoveryService : IOptimizedDiscoveryService
         foreach (var decorator in discovery.Decorators)
             builder.AddDecorator(decorator);
 
-        if (plugins is not null)
+        foreach (var info in pluginServices)
         {
-            foreach (var info in plugins.AllDiscoveredServices)
-            {
-                if (info.IsDecorator)
-                    builder.AddDecorator(new DiscoveredDecorator(info.ImplementationType, info.DecoratedServiceType ?? info.ServiceType, info.Order, info.Profile));
-                else
-                    builder.AddRegistered(new DiscoveredService(info.ImplementationType, [info.ServiceType], info.Lifetime, info.Order, info.ServiceKey,
-                        info.UseTryAdd, info.Profile, info.IgnoreInTests, info.ConditionalAttributes, ServiceTypeRule.Plugin), info.ServiceType);
-            }
+            if (info.IsDecorator)
+                builder.AddDecorator(new DiscoveredDecorator(info.ImplementationType, info.DecoratedServiceType ?? info.ServiceType, info.Order, info.Profile));
+            else
+                builder.AddRegistered(new DiscoveredService(info.ImplementationType, [info.ServiceType], info.Lifetime, info.Order, info.ServiceKey,
+                    info.UseTryAdd, info.Profile, info.IgnoreInTests, info.ConditionalAttributes, ServiceTypeRule.Plugin), info.ServiceType);
         }
 
         return builder.Build(elapsed, skipped, discovery.Scans);

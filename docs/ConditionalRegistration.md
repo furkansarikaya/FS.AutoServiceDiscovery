@@ -119,5 +119,5 @@ A class whose condition is false, or throws, is skipped and counted with skip re
 in the [discovery report](DiscoveryReport.md) and in `fs.auto_service_discovery.services.skipped`
 ([Telemetry](Telemetry.md)).
 
-Plugins: `[ConditionalService]`, `Profile` and `IgnoreInTests` are evaluated for attribute-discovered classes only. A
-plugin gets the `AutoServiceOptions` and decides for itself.
+Plugins: the `Profile`, `IgnoreInTests` and `ConditionalAttributes` of a `ServiceRegistrationInfo` a plugin returns are
+evaluated like the attributes of the same names, with the same skip reasons (see [Plugin development](PluginDevelopment.md#what-happens-to-plugin-registrations)).
