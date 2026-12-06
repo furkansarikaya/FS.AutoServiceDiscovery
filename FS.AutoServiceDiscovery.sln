@@ -20,6 +20,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "FS.AutoServiceDiscovery.Ext
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "FS.AutoServiceDiscovery.Extensions.Tests.Fixtures.GenericAttributes", "tests\FS.AutoServiceDiscovery.Extensions.Tests.Fixtures.GenericAttributes\FS.AutoServiceDiscovery.Extensions.Tests.Fixtures.GenericAttributes.csproj", "{B61FC528-9FA5-4615-8D2D-D4EEDEE47592}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "FS.AutoServiceDiscovery.Extensions.Tests.Fixtures.Verification", "tests\FS.AutoServiceDiscovery.Extensions.Tests.Fixtures.Verification\FS.AutoServiceDiscovery.Extensions.Tests.Fixtures.Verification.csproj", "{A1C0704B-3E99-4F0A-8AF1-95893EF1350F}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -126,6 +128,18 @@ Global
 		{B61FC528-9FA5-4615-8D2D-D4EEDEE47592}.Release|x64.Build.0 = Release|Any CPU
 		{B61FC528-9FA5-4615-8D2D-D4EEDEE47592}.Release|x86.ActiveCfg = Release|Any CPU
 		{B61FC528-9FA5-4615-8D2D-D4EEDEE47592}.Release|x86.Build.0 = Release|Any CPU
+		{A1C0704B-3E99-4F0A-8AF1-95893EF1350F}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{A1C0704B-3E99-4F0A-8AF1-95893EF1350F}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{A1C0704B-3E99-4F0A-8AF1-95893EF1350F}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{A1C0704B-3E99-4F0A-8AF1-95893EF1350F}.Debug|x64.Build.0 = Debug|Any CPU
+		{A1C0704B-3E99-4F0A-8AF1-95893EF1350F}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{A1C0704B-3E99-4F0A-8AF1-95893EF1350F}.Debug|x86.Build.0 = Debug|Any CPU
+		{A1C0704B-3E99-4F0A-8AF1-95893EF1350F}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{A1C0704B-3E99-4F0A-8AF1-95893EF1350F}.Release|Any CPU.Build.0 = Release|Any CPU
+		{A1C0704B-3E99-4F0A-8AF1-95893EF1350F}.Release|x64.ActiveCfg = Release|Any CPU
+		{A1C0704B-3E99-4F0A-8AF1-95893EF1350F}.Release|x64.Build.0 = Release|Any CPU
+		{A1C0704B-3E99-4F0A-8AF1-95893EF1350F}.Release|x86.ActiveCfg = Release|Any CPU
+		{A1C0704B-3E99-4F0A-8AF1-95893EF1350F}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -139,5 +153,6 @@ Global
 		{39012A6A-0E3F-4065-8B0D-4F2BB0D29906} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
 		{D86C1448-AD06-4210-8AB5-4AE18A784004} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
 		{B61FC528-9FA5-4615-8D2D-D4EEDEE47592} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
+		{A1C0704B-3E99-4F0A-8AF1-95893EF1350F} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
 	EndGlobalSection
 EndGlobal

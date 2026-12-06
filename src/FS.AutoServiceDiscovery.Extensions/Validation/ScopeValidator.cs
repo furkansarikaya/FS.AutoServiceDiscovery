@@ -64,7 +64,7 @@ public static class ScopeValidator
     /// The implementation types a descriptor constructs, with the service type a decorator receives its inner
     /// instance as (that parameter is not a container dependency).
     /// </summary>
-    private static IEnumerable<(Type Type, Type? DecoratedServiceType)> Consumers(ServiceDescriptor descriptor)
+    internal static IEnumerable<(Type Type, Type? DecoratedServiceType)> Consumers(ServiceDescriptor descriptor)
     {
         if (descriptor.IsKeyedService)
         {

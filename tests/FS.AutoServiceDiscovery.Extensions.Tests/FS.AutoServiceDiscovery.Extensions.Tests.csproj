@@ -30,6 +30,7 @@
         <ProjectReference Include="..\FS.AutoServiceDiscovery.Extensions.Tests.Fixtures.Conditional\FS.AutoServiceDiscovery.Extensions.Tests.Fixtures.Conditional.csproj" />
         <ProjectReference Include="..\FS.AutoServiceDiscovery.Extensions.Tests.Fixtures.Scopes\FS.AutoServiceDiscovery.Extensions.Tests.Fixtures.Scopes.csproj" />
         <ProjectReference Include="..\FS.AutoServiceDiscovery.Extensions.Tests.Fixtures.GenericAttributes\FS.AutoServiceDiscovery.Extensions.Tests.Fixtures.GenericAttributes.csproj" />
+        <ProjectReference Include="..\FS.AutoServiceDiscovery.Extensions.Tests.Fixtures.Verification\FS.AutoServiceDiscovery.Extensions.Tests.Fixtures.Verification.csproj" />
     </ItemGroup>
 
     <ItemGroup>
