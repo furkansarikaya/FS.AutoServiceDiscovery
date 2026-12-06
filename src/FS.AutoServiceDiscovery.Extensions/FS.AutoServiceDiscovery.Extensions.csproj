@@ -12,18 +12,18 @@
         <Version>11.0.0</Version>
         <Authors>Furkan SARIKAYA</Authors>
         <Company>Furkan SARIKAYA</Company>
-        <Description>Convention-based automatic service registration for .NET applications. Discovers and registers Services, Repositories, and other dependencies with minimal configuration. Supports multiple lifetime scopes and custom naming conventions.</Description>
+        <Description>Attribute-driven service registration for .NET 11: discovers and registers services, open generics, decorators and keyed services from attributes and naming conventions, with conditions, profiles, scope validation, a discovery report and OpenTelemetry-compatible telemetry. Ships a source generator (compile-time discovery manifest) and ASD001-ASD006 analyzers. No dependencies beyond Microsoft.Extensions.Configuration.Binder.</Description>
         <Copyright>Copyright © Furkan Sarıkaya 2025-2026</Copyright>
 
         <!-- Package Metadata -->
-        <PackageTags>dependency-injection;di;ioc;service-registration;convention-based;dotnet;net11;keyed-services;open-generics;decorator-pattern</PackageTags>
+        <PackageTags>dependency-injection;di;ioc;service-registration;service-discovery;convention-based;dotnet;net11;keyed-services;open-generics;decorator-pattern;opentelemetry;source-generator;analyzers</PackageTags>
         <PackageProjectUrl>https://github.com/furkansarikaya/FS.AutoServiceDiscovery</PackageProjectUrl>
         <RepositoryUrl>https://github.com/furkansarikaya/FS.AutoServiceDiscovery</RepositoryUrl>
         <RepositoryType>git</RepositoryType>
         <PackageLicenseExpression>MIT</PackageLicenseExpression>
         <PackageReadmeFile>README.md</PackageReadmeFile>
         <PackageIcon>icon.png</PackageIcon>
-        <PackageReleaseNotes>v10.0.2: Added Keyed Services, TryAdd pattern, Multiple Interface Registration, Open Generics, Decorator Pattern, Scope Validation, System.Diagnostics.Metrics telemetry, ILogger integration, security hardening, and production readiness improvements.</PackageReleaseNotes>
+        <PackageReleaseNotes>11.0.0 targets net11.0 only: one discovery pipeline, generic attributes and condition types, DiscoveryReport and VerifyAutoServices, OpenTelemetry-compatible tracing and metrics, TimeProvider and IMeterFactory injection, source-generated logging, a compile-time discovery manifest with ASD001-ASD006 analyzers, many bug fixes, and no dependencies beyond Microsoft.Extensions.Configuration.Binder. Includes breaking changes, see https://github.com/furkansarikaya/FS.AutoServiceDiscovery/blob/main/CHANGELOG.md</PackageReleaseNotes>
         <LangVersion>latest</LangVersion>
 
         <!-- Code Quality -->
