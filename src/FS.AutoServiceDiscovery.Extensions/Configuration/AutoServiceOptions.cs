@@ -1,3 +1,4 @@
+using System.Diagnostics.Metrics;
 using FS.AutoServiceDiscovery.Extensions.Caching;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -65,6 +66,14 @@ public class AutoServiceOptions
         get;
         set => field = value ?? throw new ArgumentNullException(nameof(value));
     } = TimeProvider.System;
+
+    /// <summary>
+    /// Gets or sets the meter factory discovery creates its <see cref="Meter"/> with
+    /// (<see cref="Diagnostics.AutoServiceDiscoveryTelemetry.MeterName"/>, one set of instruments per factory). When
+    /// null, metrics go to a process-wide static meter of the same name. A factory keeps the measurements of one host
+    /// or test apart from the others.
+    /// </summary>
+    public IMeterFactory? MeterFactory { get; set; }
 
     /// <summary>
     /// Gets or sets the configuration instance used for conditional service registration.

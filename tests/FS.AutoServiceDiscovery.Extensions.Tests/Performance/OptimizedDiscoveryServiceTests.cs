@@ -160,6 +160,25 @@ public sealed class OptimizedDiscoveryServiceTests
     }
 
     [Fact]
+    public async Task Scan_cache_lookups_are_recorded_in_the_metrics_collector()
+    {
+        var clock = TestClock.Create();
+        var metrics = new PerformanceMetricsCollector(clock);
+        var sut = Create(cache: new MemoryAssemblyScanCache(), metrics: metrics);
+
+        await sut.DiscoverServicesAsync([Fixture.Basic], new AutoServiceOptions { TimeProvider = clock });
+        await sut.DiscoverServicesAsync([Fixture.Basic], new AutoServiceOptions { TimeProvider = clock });
+        await sut.DiscoverServicesAsync([Fixture.Basic], new AutoServiceOptions { TimeProvider = clock, EnablePerformanceOptimizations = false });
+
+        var lookups = Assert.Single(sut.GetPerformanceStatistics().CacheMetrics);
+        Assert.Equal(OptimizedDiscoveryService.CacheLookupOperation, lookups.OperationType);
+        Assert.Equal(2, lookups.OperationCount);
+        Assert.Equal(50, lookups.HitRate);
+        Assert.Equal(0, lookups.AverageOperationTimeMs);
+        Assert.Equal(2, Assert.Single(sut.GetPerformanceStatistics().AssemblyMetrics).ScanCount); // the miss and the uncached scan
+    }
+
+    [Fact]
     public async Task Reset_clears_the_cache_and_the_metrics()
     {
         var cache = new MemoryAssemblyScanCache();

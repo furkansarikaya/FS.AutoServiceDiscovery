@@ -61,52 +61,62 @@ internal static class DiscoveryEngine
     {
         ArgumentNullException.ThrowIfNull(services);
         var options = request.Options;
-
-        using var activity = AutoServiceDiscoveryMetrics.ActivitySource.StartActivity("ServiceDiscovery");
-        var start = options.TimeProvider.GetTimestamp();
-        activity?.SetTag("assembly.count", request.Assemblies.Count);
-
         var logger = CreateLogger(services, options, LoggerCategory);
-        if (options.SkipDiscovery)
+        var run = DiscoveryRun.Start(AutoServiceDiscoveryInstrumentation.Register, options, request.Assemblies.Count, logger);
+
+        try
         {
-            logger.LogInformation(SkippedMessage);
+            if (options.SkipDiscovery)
+            {
+                logger.LogInformation(SkippedMessage);
+                run.Complete(AutoServiceDiscoveryInstrumentation.Skipped);
+                return services;
+            }
+
+            var discovery = Discover(request, run);
+
+            var serviceList = discovery.Services;
+            var decoratorList = discovery.Decorators;
+            if (request.Plugins.Count > 0)
+            {
+                var pluginLogger = CreateLogger(services, options, PluginLoggerCategory);
+                RunPlugins(request, discovery, run, pluginLogger, out var pluginServices, out var pluginDecorators);
+                serviceList = [.. serviceList, .. pluginServices];
+                decoratorList = [.. decoratorList, .. pluginDecorators];
+            }
+
+            run.Discovered = serviceList.Count + decoratorList.Count;
+            foreach (var service in serviceList.OrderBy(s => s.Order))
+                run.Registered += ServiceRegistrar.Register(services, service, run);
+
+            foreach (var decorator in decoratorList.OrderBy(d => d.Order))
+            {
+                if (ServiceRegistrar.Decorate(services, decorator, run))
+                    run.DecoratorsApplied++;
+            }
+
+            if (options.EnableScopeValidation)
+                ValidateScopes(services, options, run);
+
+            var elapsed = run.Complete(AutoServiceDiscoveryInstrumentation.Success);
+            logger.LogInformation(
+                "Service discovery completed in {Duration:F1}ms. Registered {Count} services from {AssemblyCount} assemblies.",
+                elapsed.TotalMilliseconds, run.Registered, request.Assemblies.Count);
+
             return services;
         }
-
-        var discovery = Discover(request, logger);
-
-        var serviceList = discovery.Services;
-        var decoratorList = discovery.Decorators;
-        if (request.Plugins.Count > 0)
+        catch (Exception ex)
         {
-            var pluginLogger = CreateLogger(services, options, PluginLoggerCategory);
-            RunPlugins(request, discovery, pluginLogger, out var pluginServices, out var pluginDecorators);
-            serviceList = [.. serviceList, .. pluginServices];
-            decoratorList = [.. decoratorList, .. pluginDecorators];
+            run.Complete(AutoServiceDiscoveryInstrumentation.Error, ex);
+            throw;
         }
-
-        var registered = 0;
-        foreach (var service in serviceList.OrderBy(s => s.Order))
-            registered += ServiceRegistrar.Register(services, service, logger);
-
-        foreach (var decorator in decoratorList.OrderBy(d => d.Order))
-            ServiceRegistrar.Decorate(services, decorator, logger);
-
-        if (options.EnableScopeValidation)
-            ValidateScopes(services, options, logger);
-
-        var elapsed = options.TimeProvider.GetElapsedTime(start);
-        AutoServiceDiscoveryMetrics.DiscoveryDuration.Record(elapsed.TotalMilliseconds);
-        activity?.SetTag("services.registered", registered);
-        logger.LogInformation(
-            "Service discovery completed in {Duration:F1}ms. Registered {Count} services from {AssemblyCount} assemblies.",
-            elapsed.TotalMilliseconds, registered, request.Assemblies.Count);
-
-        return services;
     }
 
-    /// <summary>Scan, filter and resolve: everything up to (not including) plugins and registration.</summary>
-    public static DiscoveryResult Discover(DiscoveryRequest request, ILogger logger)
+    /// <summary>
+    /// Scan, filter and resolve: everything up to (not including) plugins and registration. Counts skipped classes on
+    /// <paramref name="run"/>; the caller completes the run.
+    /// </summary>
+    public static DiscoveryResult Discover(DiscoveryRequest request, DiscoveryRun run)
     {
         var options = request.Options;
         if (options.MaxDegreeOfParallelism is < 1)
@@ -118,11 +128,11 @@ internal static class DiscoveryEngine
 
         var cache = options.EnablePerformanceOptimizations ? options.CustomCache ?? request.DefaultCache : null;
         var scans = AssemblyScanner.Scan(request.Assemblies, cache, options.EnableParallelProcessing,
-            options.MaxDegreeOfParallelism, options.TimeProvider, logger);
+            options.MaxDegreeOfParallelism, run);
 
         var services = new List<DiscoveredService>();
         var decorators = new List<DiscoveredDecorator>();
-        var filter = new CandidateFilter(options, logger);
+        var filter = new CandidateFilter(options, run);
 
         foreach (var scan in scans)
         {
@@ -135,13 +145,13 @@ internal static class DiscoveryEngine
                 switch (metadata.Kind)
                 {
                     case CandidateKind.Decorator:
-                        AddDecorator(metadata, decorators, logger);
+                        AddDecorator(metadata, decorators, run);
                         break;
                     case CandidateKind.OpenGeneric:
-                        AddOpenGeneric(metadata, request, services, logger);
+                        AddOpenGeneric(metadata, request, services, run);
                         break;
                     default:
-                        AddService(metadata, request, services, logger);
+                        AddService(metadata, request, services, run);
                         break;
                 }
             }
@@ -150,28 +160,28 @@ internal static class DiscoveryEngine
         return new DiscoveryResult(scans, services, decorators);
     }
 
-    private static void AddDecorator(TypeMetadata metadata, List<DiscoveredDecorator> decorators, ILogger logger)
+    private static void AddDecorator(TypeMetadata metadata, List<DiscoveredDecorator> decorators, DiscoveryRun run)
     {
         var attribute = metadata.Decorator!;
         if (!attribute.DecoratedServiceType.IsAssignableFrom(metadata.Type))
         {
-            logger.LogWarning("Decorator '{DecoratorType}' does not implement decorated service type '{ServiceType}'. Skipping.",
+            run.Logger.LogWarning("Decorator '{DecoratorType}' does not implement decorated service type '{ServiceType}'. Skipping.",
                 metadata.Type.Name, attribute.DecoratedServiceType.Name);
-            Skipped("invalid_decorator");
+            run.Skip("invalid_decorator");
             return;
         }
 
         decorators.Add(new DiscoveredDecorator(metadata.Type, attribute.DecoratedServiceType, attribute.Order, attribute.Profile));
     }
 
-    private static void AddOpenGeneric(TypeMetadata metadata, DiscoveryRequest request, List<DiscoveredService> services, ILogger logger)
+    private static void AddOpenGeneric(TypeMetadata metadata, DiscoveryRequest request, List<DiscoveredService> services, DiscoveryRun run)
     {
         var attribute = metadata.OpenGeneric!;
         var serviceType = ServiceTypeResolver.ResolveOpenGeneric(metadata, attribute.ServiceType, request.NamingConventions);
         if (serviceType is null)
         {
-            logger.LogDebug("No open generic service type found for '{ImplementationType}'. Skipping.", metadata.Type.Name);
-            Skipped("no_service_type");
+            run.Logger.LogDebug("No open generic service type found for '{ImplementationType}'. Skipping.", metadata.Type.Name);
+            run.Skip("no_service_type");
             return;
         }
 
@@ -179,15 +189,15 @@ internal static class DiscoveryEngine
             attribute.UseTryAdd || request.Options.UseTryAddByDefault, attribute.Profile, IgnoreInTests: false, metadata.Conditions));
     }
 
-    private static void AddService(TypeMetadata metadata, DiscoveryRequest request, List<DiscoveredService> services, ILogger logger)
+    private static void AddService(TypeMetadata metadata, DiscoveryRequest request, List<DiscoveredService> services, DiscoveryRun run)
     {
         var attribute = metadata.Registration!;
         if (metadata.Type.IsGenericTypeDefinition)
         {
-            logger.LogWarning(
+            run.Logger.LogWarning(
                 "'{ImplementationType}' is a generic type definition marked with [ServiceRegistration]. Skipping; use [OpenGenericRegistration] to register it as an open generic.",
                 metadata.Type.Name);
-            Skipped("generic_definition");
+            run.Skip("generic_definition");
             return;
         }
 
@@ -199,7 +209,7 @@ internal static class DiscoveryEngine
             attribute.UseTryAdd || request.Options.UseTryAddByDefault, attribute.Profile, attribute.IgnoreInTests, metadata.Conditions));
     }
 
-    private static void RunPlugins(DiscoveryRequest request, DiscoveryResult discovery, ILogger logger,
+    private static void RunPlugins(DiscoveryRequest request, DiscoveryResult discovery, DiscoveryRun run, ILogger logger,
         out List<DiscoveredService> pluginServices, out List<DiscoveredDecorator> pluginDecorators)
     {
         var options = request.Options;
@@ -217,6 +227,7 @@ internal static class DiscoveryEngine
             logger.LogInformation("Executing plugin: {PluginName} (Priority: {Priority})", plugin.Name, plugin.Priority);
 
             var discovered = new List<ServiceRegistrationInfo>();
+            var telemetry = PluginExecutionTelemetry.Start(run.Instruments, run.TimeProvider, plugin.Name, run.SpanContext);
             PluginValidationResult validation;
             try
             {
@@ -236,10 +247,13 @@ internal static class DiscoveryEngine
             }
             catch (Exception ex)
             {
+                telemetry.End(AutoServiceDiscoveryInstrumentation.Error, discovered.Count, ex);
                 logger.LogError(ex, "Plugin {PluginName} encountered an error during discovery", plugin.Name);
                 throw new InvalidOperationException($"Plugin '{plugin.Name}' encountered an error during discovery: {ex.Message}", ex);
             }
 
+            telemetry.End(validation.IsValid ? AutoServiceDiscoveryInstrumentation.Success : AutoServiceDiscoveryInstrumentation.Invalid,
+                discovered.Count);
             LogValidation(logger, plugin.Name, validation);
             if (!validation.IsValid)
                 throw new InvalidOperationException($"Plugin '{plugin.Name}' validation failed: {string.Join("; ", validation.Errors)}");
@@ -266,14 +280,19 @@ internal static class DiscoveryEngine
             logger.LogInformation("Plugin {PluginName}: {Info}", pluginName, info);
     }
 
-    private static void ValidateScopes(IServiceCollection services, AutoServiceOptions options, ILogger logger)
+    private static void ValidateScopes(IServiceCollection services, AutoServiceOptions options, DiscoveryRun run)
     {
-        var start = options.TimeProvider.GetTimestamp();
+        var logger = run.Logger;
+        var start = run.TimeProvider.GetTimestamp();
         var result = ScopeValidator.ValidateScopes(services);
 
-        AutoServiceDiscoveryMetrics.ScopeValidationDuration.Record(options.TimeProvider.GetElapsedTime(start).TotalMilliseconds);
-        AutoServiceDiscoveryMetrics.ScopeViolations.Add(result.Violations.Count);
-        AutoServiceDiscoveryMetrics.ScopeWarnings.Add(result.Warnings.Count);
+        var instruments = run.Instruments;
+        if (instruments.ScopeValidationDuration.Enabled)
+            instruments.ScopeValidationDuration.Record(run.TimeProvider.GetElapsedTime(start).TotalSeconds);
+        if (result.Violations.Count > 0)
+            instruments.ScopeViolations.Add(result.Violations.Count);
+        if (result.Warnings.Count > 0)
+            instruments.ScopeWarnings.Add(result.Warnings.Count);
 
         foreach (var warning in result.Warnings)
             logger.LogWarning("Scope Warning: {Message}", warning.Message);
@@ -305,11 +324,8 @@ internal static class DiscoveryEngine
         return factory?.CreateLogger(category) ?? NullLogger.Instance;
     }
 
-    private static void Skipped(string reason) =>
-        AutoServiceDiscoveryMetrics.ServicesSkipped.Add(1, new KeyValuePair<string, object?>("reason", reason));
-
     /// <summary>The option-dependent filters, applied after the scan cache.</summary>
-    private sealed class CandidateFilter(AutoServiceOptions options, ILogger logger)
+    private sealed class CandidateFilter(AutoServiceOptions options, DiscoveryRun run)
     {
         private IConditionalContext? _conditionalContext;
 
@@ -328,7 +344,7 @@ internal static class DiscoveryEngine
             if (options.IsTestEnvironment && metadata.Registration is { IgnoreInTests: true })
                 return Reject("test_excluded");
 
-            return metadata.Conditions.Length == 0 || ConditionsHold(metadata) || Reject("conditional_failed");
+            return metadata.Conditions.Length == 0 || ConditionsHold(metadata) || Reject("condition_failed");
         }
 
         private bool ConditionsHold(TypeMetadata metadata)
@@ -343,7 +359,7 @@ internal static class DiscoveryEngine
                 }
                 catch (Exception ex)
                 {
-                    logger.LogWarning(ex, "Failed to evaluate conditional for {TypeName}. Treating as not registered.", metadata.Type.Name);
+                    run.Logger.LogWarning(ex, "Failed to evaluate conditional for {TypeName}. Treating as not registered.", metadata.Type.Name);
                     return false;
                 }
             }
@@ -355,9 +371,9 @@ internal static class DiscoveryEngine
             string.IsNullOrEmpty(activeProfile) || string.IsNullOrEmpty(profile) ||
             string.Equals(profile, activeProfile, StringComparison.OrdinalIgnoreCase);
 
-        private static bool Reject(string reason)
+        private bool Reject(string reason)
         {
-            Skipped(reason);
+            run.Skip(reason);
             return false;
         }
 

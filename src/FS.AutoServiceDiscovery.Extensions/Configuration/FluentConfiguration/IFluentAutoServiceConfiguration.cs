@@ -1,3 +1,4 @@
+using System.Diagnostics.Metrics;
 using System.Reflection;
 using FS.AutoServiceDiscovery.Extensions.Architecture;
 using FS.AutoServiceDiscovery.Extensions.Architecture.Conventions;
@@ -232,6 +233,13 @@ public interface IFluentAutoServiceConfiguration
     /// <param name="timeProvider">The time provider to use.</param>
     /// <returns>The configuration instance for method chaining.</returns>
     IFluentAutoServiceConfiguration WithTimeProvider(TimeProvider timeProvider);
+
+    /// <summary>
+    /// Sets the meter factory discovery creates its meter with (<see cref="AutoServiceOptions.MeterFactory"/>).
+    /// </summary>
+    /// <param name="meterFactory">The meter factory to use.</param>
+    /// <returns>The configuration instance for method chaining.</returns>
+    IFluentAutoServiceConfiguration WithMeterFactory(IMeterFactory meterFactory);
 
     /// <summary>
     /// Configures the discovery process for test environments.

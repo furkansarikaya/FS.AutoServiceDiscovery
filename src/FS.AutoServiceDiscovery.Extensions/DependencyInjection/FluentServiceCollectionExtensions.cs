@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Diagnostics.Metrics;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using FS.AutoServiceDiscovery.Extensions.Architecture;
@@ -529,6 +530,17 @@ public class FluentAutoServiceConfigurationBuilder
     public FluentAutoServiceConfigurationBuilder WithTimeProvider(TimeProvider timeProvider)
     {
         _configuration.WithTimeProvider(timeProvider);
+        return this;
+    }
+
+    /// <summary>
+    /// Sets the meter factory discovery creates its meter with (<see cref="AutoServiceOptions.MeterFactory"/>).
+    /// </summary>
+    /// <param name="meterFactory">The meter factory to use.</param>
+    /// <returns>This builder instance for method chaining.</returns>
+    public FluentAutoServiceConfigurationBuilder WithMeterFactory(IMeterFactory meterFactory)
+    {
+        _configuration.WithMeterFactory(meterFactory);
         return this;
     }
 

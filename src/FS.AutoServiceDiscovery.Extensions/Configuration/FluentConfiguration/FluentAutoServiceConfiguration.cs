@@ -1,3 +1,4 @@
+using System.Diagnostics.Metrics;
 using System.Reflection;
 using FS.AutoServiceDiscovery.Extensions.Architecture;
 using FS.AutoServiceDiscovery.Extensions.Architecture.Conventions;
@@ -40,6 +41,7 @@ public class FluentAutoServiceConfiguration : IFluentAutoServiceConfiguration
     private bool _enableLogging = true;
     private ILoggerFactory? _loggerFactory;
     private TimeProvider _timeProvider = TimeProvider.System;
+    private IMeterFactory? _meterFactory;
     private bool _isTestEnvironment;
     private IConfiguration? _configuration;
 
@@ -438,6 +440,17 @@ public class FluentAutoServiceConfiguration : IFluentAutoServiceConfiguration
     }
 
     /// <summary>
+    /// Sets the meter factory discovery creates its meter with (<see cref="AutoServiceOptions.MeterFactory"/>).
+    /// </summary>
+    /// <param name="meterFactory">The meter factory to use.</param>
+    /// <returns>The configuration instance for method chaining.</returns>
+    public IFluentAutoServiceConfiguration WithMeterFactory(IMeterFactory meterFactory)
+    {
+        _meterFactory = meterFactory ?? throw new ArgumentNullException(nameof(meterFactory));
+        return this;
+    }
+
+    /// <summary>
     /// Configures the discovery process for test environments.
     /// This method applies test-specific settings such as excluding services marked with
     /// IgnoreInTests and optimizing for test execution speed over caching.
@@ -514,6 +527,7 @@ public class FluentAutoServiceConfiguration : IFluentAutoServiceConfiguration
             EnableLogging = _enableLogging,
             LoggerFactory = _loggerFactory,
             TimeProvider = _timeProvider,
+            MeterFactory = _meterFactory,
             Configuration = _configuration,
             EnablePerformanceOptimizations = _performanceOptimizations,
             EnableParallelProcessing = _performanceOptimizations,

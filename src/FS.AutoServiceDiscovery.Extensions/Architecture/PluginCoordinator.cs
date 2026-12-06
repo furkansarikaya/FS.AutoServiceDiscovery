@@ -1,6 +1,8 @@
 using System.Collections.Concurrent;
+using System.Diagnostics.Metrics;
 using System.Reflection;
 using FS.AutoServiceDiscovery.Extensions.Configuration;
+using FS.AutoServiceDiscovery.Extensions.Diagnostics;
 using FS.AutoServiceDiscovery.Extensions.Performance;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -32,6 +34,7 @@ public class PluginCoordinator : IPluginCoordinator
     private readonly IPerformanceMetricsCollector _metricsCollector;
     private readonly ILogger<PluginCoordinator> _logger;
     private readonly TimeProvider _timeProvider;
+    private readonly AutoServiceDiscoveryInstrumentation _instruments;
     private readonly DateTimeOffset _statisticsStartTime;
     private long _totalExecutions;
     private long _successfulExecutions;
@@ -52,12 +55,17 @@ public class PluginCoordinator : IPluginCoordinator
     /// Clock for execution times, registration times and statistics. Defaults to <see cref="TimeProvider.System"/>
     /// (also when the container has no <see cref="TimeProvider"/> registered).
     /// </param>
+    /// <param name="meterFactory">
+    /// Creates the meter for plugin metrics (<c>fs.auto_service_discovery.plugin.duration</c>); the container's
+    /// <see cref="IMeterFactory"/> when one is registered. Without it, metrics go to the static meter.
+    /// </param>
     public PluginCoordinator(IPerformanceMetricsCollector metricsCollector, ILogger<PluginCoordinator> logger,
-        TimeProvider? timeProvider = null)
+        TimeProvider? timeProvider = null, IMeterFactory? meterFactory = null)
     {
         _metricsCollector = metricsCollector ?? throw new ArgumentNullException(nameof(metricsCollector));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _timeProvider = timeProvider ?? TimeProvider.System;
+        _instruments = AutoServiceDiscoveryInstrumentation.For(meterFactory);
         _statisticsStartTime = _timeProvider.GetUtcNow();
     }
 
@@ -101,13 +109,16 @@ public class PluginCoordinator : IPluginCoordinator
         // Execute each plugin in isolation
         foreach (var plugin in orderedPlugins)
         {
-            var pluginStart = _timeProvider.GetTimestamp();
+            var telemetry = PluginExecutionTelemetry.Start(_instruments, _timeProvider, plugin.Name);
             var pluginResult = new PluginExecutionResult.PluginResult
             {
                 PluginName = plugin.Name,
                 ExecutionOrder = result.PluginResults.Count + 1
             };
 
+            List<ServiceRegistrationInfo>? discoveredServices = null;
+            PluginValidationResult validationResult;
+            Exception? failure = null;
             try
             {
                 if (options.EnableLogging)
@@ -117,87 +128,76 @@ public class PluginCoordinator : IPluginCoordinator
 
                 // Filter assemblies that this plugin can process
                 var relevantAssemblies = assemblyList.Where(plugin.CanProcessAssembly).ToList();
-
                 if (relevantAssemblies.Count == 0)
                 {
                     if (options.EnableLogging)
                     {
                         _logger.LogDebug("Plugin {PluginName} has no relevant assemblies to process", plugin.Name);
                     }
-                    pluginResult.ValidationResult = PluginValidationResult.Success();
-                    pluginResult.IsSuccessful = true;
-                    pluginResult.ExecutionTime = _timeProvider.GetElapsedTime(pluginStart);
-                    result.PluginResults.Add(pluginResult);
-                    continue;
-                }
 
-                // Execute plugin discovery
-                var discoveredServices = new List<ServiceRegistrationInfo>();
-                foreach (var assembly in relevantAssemblies)
-                {
-                    var assemblyServices = plugin.DiscoverServices(assembly, options);
-                    discoveredServices.AddRange(assemblyServices);
-                }
-
-                pluginResult.DiscoveredServices = discoveredServices;
-
-                // Validate plugin results
-                var validationResult = plugin.ValidateDiscoveredServices(
-                    discoveredServices,
-                    result.AllDiscoveredServices,
-                    options);
-
-                pluginResult.ValidationResult = validationResult;
-
-                // If validation passed, add services to the global result
-                if (validationResult.IsValid)
-                {
-                    result.AllDiscoveredServices.AddRange(discoveredServices);
-                    pluginResult.IsSuccessful = true;
-
-                    if (options.EnableLogging)
-                    {
-                        _logger.LogInformation("Plugin {PluginName} discovered {Count} services successfully",
-                            plugin.Name, discoveredServices.Count);
-                    }
+                    validationResult = PluginValidationResult.Success();
                 }
                 else
                 {
-                    result.HasErrors = true;
-                    if (options.EnableLogging)
+                    // Execute plugin discovery
+                    discoveredServices = [];
+                    foreach (var assembly in relevantAssemblies)
                     {
-                        _logger.LogWarning("Plugin {PluginName} validation failed: {Errors}",
-                            plugin.Name, string.Join("; ", validationResult.Errors));
+                        discoveredServices.AddRange(plugin.DiscoverServices(assembly, options));
                     }
+
+                    // Validate plugin results
+                    validationResult = plugin.ValidateDiscoveredServices(discoveredServices, result.AllDiscoveredServices, options);
                 }
-
-                // Record plugin performance metrics
-                var elapsed = _timeProvider.GetElapsedTime(pluginStart);
-                pluginResult.ExecutionTime = elapsed;
-                _metricsCollector.RecordPluginExecution(
-                    plugin.Name,
-                    elapsed,
-                    discoveredServices.Count,
-                    validationResult);
-
             }
             catch (Exception ex)
             {
                 // Isolate plugin failures to prevent cascade failures
-                var elapsed = _timeProvider.GetElapsedTime(pluginStart);
-                pluginResult.ExecutionTime = elapsed;
-                pluginResult.IsSuccessful = false;
-                pluginResult.ValidationResult = PluginValidationResult.Failure($"Plugin execution failed: {ex.Message}");
+                failure = ex;
+                validationResult = PluginValidationResult.Failure($"Plugin execution failed: {ex.Message}");
+            }
+
+            var discoveredCount = failure is null ? discoveredServices?.Count ?? 0 : 0;
+            var outcome = failure is not null ? AutoServiceDiscoveryInstrumentation.Error
+                : validationResult.IsValid ? AutoServiceDiscoveryInstrumentation.Success
+                : AutoServiceDiscoveryInstrumentation.Invalid;
+            var elapsed = telemetry.End(outcome, discoveredCount, failure);
+
+            pluginResult.ExecutionTime = elapsed;
+            pluginResult.ValidationResult = validationResult;
+            pluginResult.IsSuccessful = outcome == AutoServiceDiscoveryInstrumentation.Success;
+            if (failure is null && discoveredServices is not null)
+                pluginResult.DiscoveredServices = discoveredServices;
+
+            if (failure is not null)
+            {
                 result.HasErrors = true;
+                _logger.LogError(failure, "Plugin {PluginName} threw exception during execution", plugin.Name);
+            }
+            else if (validationResult.IsValid)
+            {
+                // If validation passed, add services to the global result
+                result.AllDiscoveredServices.AddRange(discoveredServices ?? []);
+                if (options.EnableLogging && discoveredServices is not null)
+                {
+                    _logger.LogInformation("Plugin {PluginName} discovered {Count} services successfully",
+                        plugin.Name, discoveredServices.Count);
+                }
+            }
+            else
+            {
+                result.HasErrors = true;
+                if (options.EnableLogging)
+                {
+                    _logger.LogWarning("Plugin {PluginName} validation failed: {Errors}",
+                        plugin.Name, string.Join("; ", validationResult.Errors));
+                }
+            }
 
-                _logger.LogError(ex, "Plugin {PluginName} threw exception during execution", plugin.Name);
-
-                // Still record metrics for failed executions
-                _metricsCollector.RecordPluginExecution(
-                    plugin.Name,
-                    elapsed,
-                    0,
-                    pluginResult.ValidationResult);
+            // Record plugin performance metrics (failed executions included); a plugin with no relevant assemblies did no work
+            if (failure is not null || discoveredServices is not null)
+            {
+                _metricsCollector.RecordPluginExecution(plugin.Name, elapsed, discoveredCount, validationResult);
             }
 
             result.PluginResults.Add(pluginResult);

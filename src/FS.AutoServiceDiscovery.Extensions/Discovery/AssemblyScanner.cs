@@ -1,13 +1,33 @@
 using System.Reflection;
 using System.Runtime.ExceptionServices;
 using FS.AutoServiceDiscovery.Extensions.Caching;
-using FS.AutoServiceDiscovery.Extensions.Diagnostics;
 using Microsoft.Extensions.Logging;
+using static FS.AutoServiceDiscovery.Extensions.Diagnostics.AutoServiceDiscoveryInstrumentation;
 
 namespace FS.AutoServiceDiscovery.Extensions.Discovery;
 
-/// <summary>Candidate types of one assembly, and whether they came from the scan cache.</summary>
-internal readonly record struct AssemblyScan(Assembly Assembly, IReadOnlyList<Type> Candidates, bool FromCache, TimeSpan ScanDuration);
+/// <summary>How an assembly scan used the scan cache.</summary>
+internal enum ScanCacheResult
+{
+    /// <summary>No cache configured: the assembly was scanned.</summary>
+    Disabled,
+
+    /// <summary>The candidates came from the cache.</summary>
+    Hit,
+
+    /// <summary>Not cached: the assembly was scanned and the result cached.</summary>
+    Miss
+}
+
+/// <summary>
+/// Candidate types of one assembly, how the scan cache was used, how long the scan took (lookup included) and how long
+/// the cache lookup alone took (zero without a cache).
+/// </summary>
+internal readonly record struct AssemblyScan(Assembly Assembly, IReadOnlyList<Type> Candidates, ScanCacheResult Cache, TimeSpan ScanDuration,
+    TimeSpan LookupDuration)
+{
+    public bool FromCache => Cache == ScanCacheResult.Hit;
+}
 
 /// <summary>
 /// First stage of discovery: assemblies to candidate types, through the scan cache when there is one. Results are
@@ -19,7 +39,7 @@ internal static class AssemblyScanner
     internal const int ParallelThreshold = 4;
 
     public static AssemblyScan[] Scan(IReadOnlyList<Assembly> assemblies, IAssemblyScanCache? cache, bool parallel,
-        int? maxDegreeOfParallelism, TimeProvider timeProvider, ILogger logger)
+        int? maxDegreeOfParallelism, DiscoveryRun run)
     {
         var results = new AssemblyScan[assemblies.Count];
         var degree = maxDegreeOfParallelism ?? Environment.ProcessorCount;
@@ -33,7 +53,7 @@ internal static class AssemblyScanner
             {
                 try
                 {
-                    results[i] = ScanOne(assemblies[i], cache, timeProvider, logger);
+                    results[i] = ScanOne(assemblies[i], cache, run);
                 }
                 catch (Exception ex)
                 {
@@ -47,40 +67,82 @@ internal static class AssemblyScanner
         else
         {
             for (var i = 0; i < assemblies.Count; i++)
-                results[i] = ScanOne(assemblies[i], cache, timeProvider, logger);
+                results[i] = ScanOne(assemblies[i], cache, run);
         }
 
         return results;
     }
 
-    private static AssemblyScan ScanOne(Assembly assembly, IAssemblyScanCache? cache, TimeProvider timeProvider, ILogger logger)
+    private static AssemblyScan ScanOne(Assembly assembly, IAssemblyScanCache? cache, DiscoveryRun run)
     {
-        AutoServiceDiscoveryMetrics.AssembliesScanned.Add(1);
+        var name = assembly.GetName().Name ?? "unknown";
+        var activity = Source.HasListeners() ? StartSpan("scan " + name, run.SpanContext) : null;
+        if (activity is { IsAllDataRequested: true })
+            activity.SetTag(AssemblyTag, name);
 
-        if (cache is not null)
+        var start = run.TimeProvider.GetTimestamp();
+        try
         {
-            if (cache.TryGetCachedResults(assembly, out var cached))
+            var scan = Lookup(assembly, name, cache, run, start, out var lookupDuration)
+                       ?? Fresh(assembly, name, cache, run, start, lookupDuration);
+
+            if (activity is { IsAllDataRequested: true })
             {
-                AutoServiceDiscoveryMetrics.CacheHits.Add(1);
-                logger.LogDebug("Using cached scan of {AssemblyName} ({Count} candidate types)", assembly.GetName().Name, cached.Count);
-                return new AssemblyScan(assembly, cached, FromCache: true, TimeSpan.Zero);
+                activity.SetTag(CacheResultTag, CacheResultName(scan.Cache));
+                activity.SetTag(CandidateCountTag, scan.Candidates.Count);
             }
 
-            AutoServiceDiscoveryMetrics.CacheMisses.Add(1);
+            EndSpan(activity, Success);
+            var duration = run.Instruments.AssemblyScanDuration;
+            if (duration.Enabled)
+                duration.Record(scan.ScanDuration.TotalSeconds, new KeyValuePair<string, object?>(AssemblyTag, name),
+                    new KeyValuePair<string, object?>(CacheResultTag, CacheResultName(scan.Cache)));
+            return scan;
         }
-
-        var start = timeProvider.GetTimestamp();
-        var candidates = FindCandidates(assembly, logger);
-        var elapsed = timeProvider.GetElapsedTime(start);
-
-        AutoServiceDiscoveryMetrics.AssemblyScanDuration.Record(elapsed.TotalMilliseconds,
-            new KeyValuePair<string, object?>("assembly", assembly.GetName().Name ?? "unknown"));
-        logger.LogDebug("Scanned {AssemblyName} in {Duration:F1}ms, found {Count} candidate types",
-            assembly.GetName().Name, elapsed.TotalMilliseconds, candidates.Length);
-
-        cache?.CacheResults(assembly, candidates);
-        return new AssemblyScan(assembly, candidates, FromCache: false, elapsed);
+        catch (Exception ex)
+        {
+            EndSpan(activity, Error, ex);
+            throw;
+        }
     }
+
+    private static AssemblyScan? Lookup(Assembly assembly, string name, IAssemblyScanCache? cache, DiscoveryRun run, long start,
+        out TimeSpan lookupDuration)
+    {
+        lookupDuration = TimeSpan.Zero;
+        if (cache is null)
+            return null;
+
+        var hit = cache.TryGetCachedResults(assembly, out var cached);
+        lookupDuration = run.TimeProvider.GetElapsedTime(start);
+        var lookups = run.Instruments.CacheLookups;
+        if (lookups.Enabled)
+            lookups.Add(1, new KeyValuePair<string, object?>(CacheResultTag, CacheResultName(hit ? ScanCacheResult.Hit : ScanCacheResult.Miss)));
+        if (!hit)
+            return null;
+
+        run.Logger.LogDebug("Using cached scan of {AssemblyName} ({Count} candidate types)", name, cached!.Count);
+        return new AssemblyScan(assembly, cached, ScanCacheResult.Hit, lookupDuration, lookupDuration);
+    }
+
+    private static AssemblyScan Fresh(Assembly assembly, string name, IAssemblyScanCache? cache, DiscoveryRun run, long start,
+        TimeSpan lookupDuration)
+    {
+        var candidates = FindCandidates(assembly, run.Logger);
+        cache?.CacheResults(assembly, candidates);
+        var elapsed = run.TimeProvider.GetElapsedTime(start);
+
+        run.Logger.LogDebug("Scanned {AssemblyName} in {Duration:F1}ms, found {Count} candidate types",
+            name, elapsed.TotalMilliseconds, candidates.Length);
+        return new AssemblyScan(assembly, candidates, cache is null ? ScanCacheResult.Disabled : ScanCacheResult.Miss, elapsed, lookupDuration);
+    }
+
+    private static string CacheResultName(ScanCacheResult result) => result switch
+    {
+        ScanCacheResult.Hit => "hit",
+        ScanCacheResult.Miss => "miss",
+        _ => "disabled"
+    };
 
     private static Type[] FindCandidates(Assembly assembly, ILogger logger)
     {
