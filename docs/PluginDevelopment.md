@@ -131,9 +131,11 @@ Console.WriteLine($"{result.AllDiscoveredServices.Count} services, {coordinator.
 - `ExecutePlugins` returns a `PluginExecutionResult` with a `PluginResult` per plugin (`ExecutionTime` always set,
   `ValidationResult`, `DiscoveredServices`). A plugin with no relevant assemblies counts as successful.
 - The constructor takes an optional `TimeProvider` and `IMeterFactory` (the container injects registered ones).
-- `IPluginCoordinator` is registered **transient** by `AddAutoDiscoveryInfrastructure`: plugins added with
-  `RegisterPlugin` live on that instance only, and its statistics start from zero. Keep the instance you registered
-  on, or add plugins through the container.
+- `IPluginCoordinator` and `IOptimizedDiscoveryService` are registered as **singletons** by
+  `AddAutoDiscoveryInfrastructure` (with `TryAdd`, so your own registration wins): a plugin added with
+  `RegisterPlugin` is visible to every later resolution and to the discovery service, and the statistics accumulate
+  for the life of the container. The plugins from the container are transient `IServiceDiscoveryPlugin` services that
+  the coordinator resolves once, when it is first created; they must not depend on scoped services.
 - Plugins added with `AddAutoDiscoveryInfrastructure(o => o.AddPlugin<T>() / o.AddPlugin(instance))` or
   `services.AddServiceDiscoveryPlugin<T>()` are registered in the container as `IServiceDiscoveryPlugin` and the
   container hands them to the coordinator's optional `IEnumerable<IServiceDiscoveryPlugin>` constructor parameter, so

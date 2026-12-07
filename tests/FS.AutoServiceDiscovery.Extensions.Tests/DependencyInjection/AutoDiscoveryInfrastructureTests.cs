@@ -153,6 +153,90 @@ public sealed class AutoDiscoveryInfrastructureTests
     }
 
     [Fact]
+    public void Stateful_components_are_singletons_and_snapshots_and_conventions_stay_transient()
+    {
+        var services = new ServiceCollection();
+        services.AddAutoDiscoveryInfrastructure();
+
+        Assert.Equal(ServiceLifetime.Singleton, Assert.Single(services.For<IPluginCoordinator>()).Lifetime);
+        Assert.Equal(ServiceLifetime.Singleton, Assert.Single(services.For<IOptimizedDiscoveryService>()).Lifetime);
+        Assert.Equal(ServiceLifetime.Singleton, Assert.Single(services.For<INamingConventionResolver>()).Lifetime);
+        Assert.Equal(ServiceLifetime.Transient, Assert.Single(services.For<INamingConvention>()).Lifetime);
+        Assert.Equal(ServiceLifetime.Transient, Assert.Single(services.For<CacheStatistics>()).Lifetime);
+    }
+
+    [Fact]
+    public void A_plugin_registered_on_the_coordinator_is_seen_by_every_resolution_and_by_the_discovery_service()
+    {
+        using var provider = Build();
+        provider.GetRequiredService<IPluginCoordinator>().RegisterPlugin(new TestPlugin("late", 3));
+
+        Assert.Same(provider.GetRequiredService<IPluginCoordinator>(), provider.GetRequiredService<IPluginCoordinator>());
+        Assert.Equal("late", Assert.Single(provider.GetRequiredService<IPluginCoordinator>().GetRegisteredPlugins()).Name);
+        Assert.Same(provider.GetRequiredService<IOptimizedDiscoveryService>(), provider.GetRequiredService<IOptimizedDiscoveryService>());
+
+        using var scope = provider.CreateScope();
+        Assert.Equal("late", Assert.Single(scope.ServiceProvider.GetRequiredService<IPluginCoordinator>().GetRegisteredPlugins()).Name);
+    }
+
+    [Fact]
+    public async Task Coordinator_statistics_accumulate_across_resolutions_and_discovery_runs_the_registered_plugin()
+    {
+        var plugin = new TestPlugin("late") { Discover = (_, _) => [TestPlugin.Info<IPluginService, PluginServiceA>(ServiceLifetime.Singleton)] };
+        using var provider = Build();
+        provider.GetRequiredService<IPluginCoordinator>().RegisterPlugin(plugin);
+        var options = new AutoServiceOptions { UseGeneratedManifests = false };
+
+        var first = await provider.GetRequiredService<IOptimizedDiscoveryService>().DiscoverServicesAsync([Fixture.Scopes], options);
+        var second = await provider.GetRequiredService<IOptimizedDiscoveryService>().DiscoverServicesAsync([Fixture.Scopes], options);
+
+        Assert.Equal(["late"], first.PluginExecutionResult!.PluginResults.Select(r => r.PluginName));
+        Assert.Equal(["late"], second.PluginExecutionResult!.PluginResults.Select(r => r.PluginName));
+        Assert.Equal(2, provider.GetRequiredService<IPluginCoordinator>().GetStatistics().TotalExecutions);
+    }
+
+    [Fact]
+    public void The_convention_resolver_is_shared_and_conventions_are_captured_once()
+    {
+        using var provider = Build(o => o.AddNamingConvention<SuffixConvention>());
+
+        var resolver = provider.GetRequiredService<INamingConventionResolver>();
+
+        Assert.Same(resolver, provider.GetRequiredService<INamingConventionResolver>());
+        Assert.Equal(2, resolver.GetRegisteredConventions().Count());
+        Assert.NotSame(provider.GetServices<INamingConvention>().Last(), provider.GetServices<INamingConvention>().Last());
+    }
+
+    [Fact]
+    public void A_coordinator_registered_first_is_not_replaced()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddTransient<IPluginCoordinator, CustomCoordinator>();
+        services.AddAutoDiscoveryInfrastructure();
+
+        using var provider = services.BuildStrict();
+
+        Assert.Equal(ServiceLifetime.Transient, Assert.Single(services.For<IPluginCoordinator>()).Lifetime);
+        Assert.IsType<CustomCoordinator>(provider.GetRequiredService<IPluginCoordinator>());
+    }
+
+    private sealed class CustomCoordinator : IPluginCoordinator
+    {
+        public PluginExecutionResult ExecutePlugins(IEnumerable<System.Reflection.Assembly> assemblies, AutoServiceOptions options) => new();
+
+        public void RegisterPlugin(IServiceDiscoveryPlugin plugin)
+        {
+        }
+
+        public bool UnregisterPlugin(string pluginName) => false;
+
+        public IEnumerable<PluginInfo> GetRegisteredPlugins() => [];
+
+        public PluginCoordinatorStatistics GetStatistics() => new();
+    }
+
+    [Fact]
     public void UseAssemblyScanCache_replaces_the_cache()
     {
         var services = new ServiceCollection();

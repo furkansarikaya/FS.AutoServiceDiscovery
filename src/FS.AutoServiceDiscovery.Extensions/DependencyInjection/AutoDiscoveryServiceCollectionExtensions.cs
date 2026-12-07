@@ -146,8 +146,9 @@ public static class AutoDiscoveryServiceCollectionExtensions
             services.AddTransient<INamingConvention>(serviceProvider => conventionInstance);
         }
 
-        // Register the convention resolver that coordinates all naming conventions
-        services.TryAddTransient<INamingConventionResolver, NamingConventionResolver>();
+        // The resolver caches resolutions and counts attempts, so it is one shared instance. It captures the
+        // (transient) conventions once, when it is first resolved.
+        services.TryAddSingleton<INamingConventionResolver, NamingConventionResolver>();
     }
 
     /// <summary>
@@ -181,11 +182,12 @@ public static class AutoDiscoveryServiceCollectionExtensions
     /// </summary>
     private static void RegisterCoordinationServices(IServiceCollection services, AutoDiscoveryInfrastructureOptions options)
     {
-        // Register the plugin coordinator that manages plugin execution lifecycle
-        services.TryAddTransient<IPluginCoordinator, PluginCoordinator>();
+        // The coordinator keeps the registered plugins and its statistics: one shared instance, so a plugin
+        // registered on it is visible everywhere. Plugins from the container are resolved once, at that point.
+        services.TryAddSingleton<IPluginCoordinator, PluginCoordinator>();
 
-        // Register a factory service for creating optimized discovery processes
-        services.TryAddTransient<IOptimizedDiscoveryService, OptimizedDiscoveryService>();
+        // Depends on the coordinator and the resolver (both singletons), keeps no state of its own
+        services.TryAddSingleton<IOptimizedDiscoveryService, OptimizedDiscoveryService>();
     }
 
     /// <summary>

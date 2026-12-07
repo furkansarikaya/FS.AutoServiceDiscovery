@@ -51,11 +51,19 @@ supporting services in the container:
 |---|---|---|
 | `IAssemblyScanCache` | `MemoryAssemblyScanCache` | singleton |
 | `IPerformanceMetricsCollector` | `NoOpPerformanceMetricsCollector`, or `PerformanceMetricsCollector` with `EnablePerformanceMetrics = true` or `EnablePerformanceMonitoring()` | singleton |
-| `INamingConvention` / `INamingConventionResolver` | `StandardInterfacePrefixConvention` plus yours, `NamingConventionResolver` | transient |
-| `IPluginCoordinator` | `PluginCoordinator` | transient |
-| `IOptimizedDiscoveryService` | `OptimizedDiscoveryService` | transient |
+| `INamingConvention` | `StandardInterfacePrefixConvention` plus yours | transient |
+| `INamingConventionResolver` | `NamingConventionResolver` | singleton |
+| `IPluginCoordinator` | `PluginCoordinator` | singleton |
+| `IOptimizedDiscoveryService` | `OptimizedDiscoveryService` | singleton |
 | `CacheStatistics`, `PerformanceMetricsSummary` | snapshots read from the cache and the collector | transient |
 | `AutoDiscoveryInfrastructureOptions` | the options object you configured | singleton |
+
+The resolver, coordinator and discovery service are singletons because they keep state: the resolver caches
+resolutions and counts attempts, the coordinator holds the registered plugins and its statistics (a plugin passed to
+`RegisterPlugin` is seen by every later resolution), and the discovery service depends on both. The singleton
+resolver and coordinator capture the transient `INamingConvention` and `IServiceDiscoveryPlugin` services once, when
+they are first resolved, so those instances live as long as the container; a convention or plugin registered as
+scoped would fail scope validation.
 
 The defaults use `TryAdd`, so an implementation of the same service that you registered first stays in place; conventions and plugins you add through the options are always added.
 

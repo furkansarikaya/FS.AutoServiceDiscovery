@@ -100,6 +100,12 @@ Pick the package version that matches your target framework:
 
 These were defects in 10.x. If your code depended on the old behavior it will notice:
 
+- **Infrastructure services are singletons.** `AddAutoDiscoveryInfrastructure` registers `IPluginCoordinator`,
+  `IOptimizedDiscoveryService` and `INamingConventionResolver` as singletons (they were transient, so a plugin passed
+  to `RegisterPlugin` was lost on the next resolution and statistics restarted every time). Plugins and naming
+  conventions registered in the container are resolved once, when the coordinator or resolver is first created; they
+  must not depend on scoped services. Register your own implementation first to keep another lifetime (`TryAdd`).
+
 - **Fluent settings now take effect.** `WithDefaultLifetime`, `WithNamingConvention` (both overloads) and
   `WithPlugin` (both overloads) were stored and ignored. Fluent `When(...)` conditions were stored and ignored: now all
   must be true, otherwise discovery registers nothing (attribute services and plugins).
