@@ -61,8 +61,23 @@ For `[OpenGenericRegistration]` classes a closed generic answer (`IRepository<T>
 
 `NamingConventionResolver` (`INamingConventionResolver`) orders the conventions, caches each answer per `Type`
 (weakly, so collectible assemblies can unload; two types with the same name from different assemblies never share an
-entry) and keeps statistics: `GetStatistics()` returns attempts, successes, failures and per-convention consultation
-counts, success rates and execution time.
+entry) and keeps statistics. `INamingConventionResolver` has `ResolveServiceType(type, availableInterfaces)`,
+`GetStatistics()` and `GetRegisteredConventions()` (in priority order); the class adds `CacheSize`.
+
+```csharp
+var resolver = new NamingConventionResolver([new ImplSuffixConvention(), new StandardInterfacePrefixConvention()]);
+Type? serviceType = resolver.ResolveServiceType(typeof(OrderServiceImpl), typeof(OrderServiceImpl).GetInterfaces());
+
+NamingConventionStatistics statistics = resolver.GetStatistics();
+Console.WriteLine($"{statistics.SuccessfulResolutions}/{statistics.TotalResolutionAttempts} resolved ({statistics.SuccessRate:F0}%), best: {statistics.MostSuccessfulConvention}");
+foreach (var (name, metrics) in statistics.ConventionMetrics)
+    Console.WriteLine($"{name}: asked {metrics.ConsultationCount}x, answered {metrics.SuccessfulResolutions}x, {metrics.AverageExecutionTimeMs:F3} ms each");
+```
+
+`NamingConventionStatistics`: `TotalResolutionAttempts`, `SuccessfulResolutions`, `FailedResolutions`, `SuccessRate`
+(percent), `MostSuccessfulConvention` and `ConventionMetrics`, keyed by convention `Name`. Each
+`ConventionPerformanceMetrics` has `ConsultationCount`, `SuccessfulResolutions`, `TotalExecutionTime`, `SuccessRate`
+and `AverageExecutionTimeMs`. The constructor takes an optional `TimeProvider`, so a test can drive the timings.
 
 `StandardInterfacePrefixConvention` (`Priority` 10) is the `I{ClassName}` rule as a convention. The fluent builder
 uses only the conventions you add. When you resolve `IOptimizedDiscoveryService` from the container

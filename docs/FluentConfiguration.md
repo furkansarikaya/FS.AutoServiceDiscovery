@@ -74,9 +74,18 @@ All `When` conditions are evaluated once against the final context. If any is fa
 the [report](DiscoveryReport.md) says `DiscoverySkipped`. The key/value form compares case-insensitively.
 For per-class conditions use [`[ConditionalService]`](ConditionalRegistration.md).
 
-`ConfigurationContext` offers `Configuration`, `ServiceCollection`, `Environment`, `IsTestEnvironment`, `ActiveProfile`,
-`GetConfigurationValue<T>(key, default)`, `HasConfigurationValue(key)` and a property bag
-(`SetProperty` / `GetProperty<T>`).
+`ConfigurationContext` (namespace `FS.AutoServiceDiscovery.Extensions.Configuration.FluentConfiguration`):
+
+| Member | Meaning |
+|---|---|
+| `Configuration`, `ServiceCollection` | What the builder was given (`WithConfiguration`, the collection `Apply()` runs on) |
+| `Environment`, `IsTestEnvironment`, `ActiveProfile` | Resolved environment name (below), `ForTestEnvironment`, `WithProfile` |
+| `GetConfigurationValue<T>(key, default)` / `HasConfigurationValue(key)` | Typed read; `default` without configuration or on a failed conversion |
+| `SetProperty(key, value)` / `GetProperty<T>(key, default)` | A property bag for your own data, stored in `AdditionalProperties` |
+| `CreatedAt` | When the context was created |
+| `CreateSnapshot()` | A copy with its own property bag |
+| `IsValid()` | `true` when a service collection or a configuration is present |
+| `ToString()` | One line listing what is set |
 
 `Environment` is the name given to `WithEnvironment`, else `ASPNETCORE_ENVIRONMENT`, else `DOTNET_ENVIRONMENT`, else
 `Testing` after `ForTestEnvironment()`, else `Production`: the same name `[ConditionalService]` conditions see (see
@@ -107,9 +116,20 @@ services.ConfigureAutoServices()
     .Apply();
 ```
 
-`ConfigurationValidationResult` has `Success`, `Failure`, `SuccessWithWarnings`, `AddError`, `AddWarning`,
-`AddInformation`, `Merge`, `IsValid` and `GenerateReport()`. Specifying both include and exclude type filters adds a
-warning: a type must match an include filter and no exclude filter.
+`ConfigurationValidationResult`:
+
+| Member | Meaning |
+|---|---|
+| `Success(ruleName?)`, `Failure(error, ruleName?)`, `SuccessWithWarnings(warnings[], ruleName?)` | Factories |
+| `AddError`, `AddWarning`, `AddInformation`, `AddMetadata(key, value)`, `Merge(other)` | Build one up; they return the result, so calls chain. `AddError` sets `IsValid = false` |
+| `IsValid`, `Errors`, `Warnings`, `Information` | The outcome and its messages |
+| `ValidationRuleName`, `Metadata` | Which rule produced it, plus your own data |
+| `HasMessages`, `TotalIssueCount` | Any message at all / errors plus warnings |
+| `Severity` | `ValidationSeverity`: `Error` if there are errors, else `Warning`, else `Information`, else `Success` |
+| `GenerateReport()` / `ToString()` | Text for logs / one line |
+
+Specifying both include and exclude type filters adds a warning: a type must match an include filter and no exclude
+filter.
 
 ## Plugins and conventions from the fluent builder
 

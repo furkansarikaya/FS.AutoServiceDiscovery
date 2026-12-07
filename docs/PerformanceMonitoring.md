@@ -43,6 +43,20 @@ Console.WriteLine(summary.GenerateTextReport());
 
 Durations are summed in ticks, so sub-millisecond scans do not average to zero. Cache hits are measured too.
 
+Derived members, all computed from the recorded values:
+
+| Type | Member | Value |
+|---|---|---|
+| `PerformanceMetricsSummary` | `CollectionStartTime`, `CollectionEndTime`, `CollectionDuration` | The window the summary covers |
+| `AssemblySummary` | `AssemblyName`, `AverageServicesPerScan` | `TotalServicesFound / ScanCount` |
+| `CacheSummary` | `OperationType`, `MissRate` | `100 - HitRate` |
+| `CacheSummary` | `EffectivenessRating` | `Excellent` (hit rate above 80% and under 10 ms), `Good` (above 60% and under 50 ms), `Fair` (above 40%), else `Poor` |
+| `PluginSummary` | `AverageServicesPerExecution` | `TotalServicesDiscovered / ExecutionCount` |
+| `PluginSummary` | `HealthStatus` | `Healthy` (success above 95%, under 0.1 errors per run), `Warning` (above 85%, under 0.5), else `Critical` |
+
+`SlowestAssembly`, `SlowestPlugin` and `MostEffectiveCache` are `null` when nothing was recorded. The nested types
+(`AssemblySummary`, `CacheSummary`, `PluginSummary`, `CustomMetricSummary`) live inside `PerformanceMetricsSummary`.
+
 ## Recording your own
 
 ```csharp

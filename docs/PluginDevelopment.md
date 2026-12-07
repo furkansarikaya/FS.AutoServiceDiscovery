@@ -131,12 +131,44 @@ Console.WriteLine($"{result.AllDiscoveredServices.Count} services, {coordinator.
 - `ExecutePlugins` returns a `PluginExecutionResult` with a `PluginResult` per plugin (`ExecutionTime` always set,
   `ValidationResult`, `DiscoveredServices`). A plugin with no relevant assemblies counts as successful.
 - The constructor takes an optional `TimeProvider` and `IMeterFactory` (the container injects registered ones).
+- `IPluginCoordinator` is registered **transient** by `AddAutoDiscoveryInfrastructure`: plugins added with
+  `RegisterPlugin` live on that instance only, and its statistics start from zero. Keep the instance you registered
+  on, or add plugins through the container.
 - Plugins added with `AddAutoDiscoveryInfrastructure(o => o.AddPlugin<T>() / o.AddPlugin(instance))` or
   `services.AddServiceDiscoveryPlugin<T>()` are registered in the container as `IServiceDiscoveryPlugin` and the
   container hands them to the coordinator's optional `IEnumerable<IServiceDiscoveryPlugin>` constructor parameter, so
   `IPluginCoordinator` and `IOptimizedDiscoveryService` run them without a `RegisterPlugin` call. The constructor
   registers them exactly like `RegisterPlugin`: a plugin without a name, or two plugins with the same name, throw when
   the coordinator is created (resolved from the container).
+
+## Results and statistics
+
+| Type | Members |
+|---|---|
+| `PluginExecutionResult` | `IsSuccessful`, `HasErrors`, `TotalExecutionTime`, `AllDiscoveredServices`, `PluginResults`, `Statistics` |
+| `PluginExecutionResult.PluginResult` | `PluginName`, `ExecutionOrder`, `IsSuccessful`, `ExecutionTime`, `DiscoveredServices`, `ValidationResult` |
+| `PluginExecutionResult.PluginExecutionStatistics` (`Statistics` of a result) | `TotalPluginsExecuted`, `SuccessfulPlugins`, `FailedPlugins`, `TotalServicesDiscovered`, `TotalExecutionTimeMs`, `AveragePluginExecutionTimeMs`, `SuccessRate` |
+| `PluginCoordinatorStatistics` (`GetStatistics()`) | `RegisteredPluginsCount`, `TotalExecutions`, `SuccessfulExecutions`, `TotalPluginsExecuted`, `TotalServicesDiscovered`, `StatisticsStartTime`, `StatisticsCollectionDuration`, `SuccessRate`, `AveragePluginsPerExecution`, `AverageServicesPerExecution`, `CreateSnapshot()` |
+| `PluginInfo` (`GetRegisteredPlugins()`) | `Name`, `Priority`, `TypeName`, `RegistrationTime`, `IsActive`, `Metadata`, `LastExecutionTime`, `Version` |
+| `PluginValidationResult` | `IsValid`, `Errors`, `Warnings`, `Information`, `HasMessages`, `TotalIssueCount`, plus the factories and `Add*` methods above |
+
+The coordinator fills `Name`, `Priority`, `TypeName` and `RegistrationTime` of a `PluginInfo`; `IsActive` is always
+`true`, and `Metadata`, `LastExecutionTime` and `Version` are left at their defaults.
+
+```csharp
+using Microsoft.Extensions.Logging.Abstractions;
+
+var coordinator = new PluginCoordinator(new NoOpPerformanceMetricsCollector(), NullLogger<PluginCoordinator>.Instance);
+coordinator.RegisterPlugin(new HandlerSuffixPlugin());
+
+PluginExecutionResult result = coordinator.ExecutePlugins([typeof(Program).Assembly], new AutoServiceOptions());
+PluginExecutionResult.PluginExecutionStatistics execution = result.Statistics;
+PluginCoordinatorStatistics lifetime = coordinator.GetStatistics();
+
+foreach (PluginInfo info in coordinator.GetRegisteredPlugins())
+    Console.WriteLine($"{info.Name} ({info.TypeName}), priority {info.Priority}");
+Console.WriteLine($"{execution.SuccessfulPlugins}/{execution.TotalPluginsExecuted} plugins, {lifetime.TotalExecutions} runs so far");
+```
 
 ## Testing a plugin
 

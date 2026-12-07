@@ -85,6 +85,7 @@ Fluent form: `services.ConfigureAutoServices()...Apply()`, see [Fluent configura
 |---|---|---|
 | `Profile` | `null` | Active profile; classes with another `Profile` are skipped |
 | `IsTestEnvironment` | `false` | Skips classes marked `IgnoreInTests = true` |
+| `EnvironmentName` | `null` | Environment name conditions see; `null` reads `ASPNETCORE_ENVIRONMENT`, then `DOTNET_ENVIRONMENT` ([details](ConditionalRegistration.md#the-context)) |
 | `DefaultLifetime` | `Scoped` | Lifetime of attributes declared without one |
 | `UseTryAddByDefault` | `false` | Every registration behaves as `UseTryAdd = true` |
 | `Configuration` | `null` | `IConfiguration` for `[ConditionalService("key", "value")]` and conditions |

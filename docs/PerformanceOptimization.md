@@ -47,14 +47,17 @@ Use this to diagnose, never to change results: output is identical either way.
 `AddAutoDiscoveryInfrastructure()` (namespace `FS.AutoServiceDiscovery.Extensions.DependencyInjection`) registers the
 supporting services in the container:
 
-| Service | Implementation |
-|---|---|
-| `IAssemblyScanCache` | `MemoryAssemblyScanCache` (singleton) |
-| `IPerformanceMetricsCollector` | `NoOpPerformanceMetricsCollector`, or `PerformanceMetricsCollector` with `EnablePerformanceMetrics = true` or `EnablePerformanceMonitoring()` |
-| `INamingConvention` / `INamingConventionResolver` | `StandardInterfacePrefixConvention` plus yours, `NamingConventionResolver` |
-| `IPluginCoordinator` | `PluginCoordinator` |
-| `IOptimizedDiscoveryService` | `OptimizedDiscoveryService` |
-| `CacheStatistics`, `PerformanceMetricsSummary` | snapshots read from the cache and the collector |
+| Service | Implementation | Lifetime |
+|---|---|---|
+| `IAssemblyScanCache` | `MemoryAssemblyScanCache` | singleton |
+| `IPerformanceMetricsCollector` | `NoOpPerformanceMetricsCollector`, or `PerformanceMetricsCollector` with `EnablePerformanceMetrics = true` or `EnablePerformanceMonitoring()` | singleton |
+| `INamingConvention` / `INamingConventionResolver` | `StandardInterfacePrefixConvention` plus yours, `NamingConventionResolver` | transient |
+| `IPluginCoordinator` | `PluginCoordinator` | transient |
+| `IOptimizedDiscoveryService` | `OptimizedDiscoveryService` | transient |
+| `CacheStatistics`, `PerformanceMetricsSummary` | snapshots read from the cache and the collector | transient |
+| `AutoDiscoveryInfrastructureOptions` | the options object you configured | singleton |
+
+The defaults use `TryAdd`, so an implementation of the same service that you registered first stays in place; conventions and plugins you add through the options are always added.
 
 It needs `ILogger<T>` (`services.AddLogging()`); `TimeProvider` and `IMeterFactory` are injected when registered.
 
@@ -77,8 +80,30 @@ there, not thrown), `AllDiscoveredServices` (`ServiceRegistrationInfo` per servi
 `GenerateSummaryReport()`. `OnDiscoveryCompleted` in the options is called with a report whose `Operation` is
 `Discover`, and `GetPerformanceStatistics()` / `Reset()` expose and reset the collector.
 
-Companion helpers: `services.AddNamingConvention<T>()`, `services.AddServiceDiscoveryPlugin<T>()`,
-`services.UseAssemblyScanCache<T>()`, `services.EnablePerformanceMonitoring()`.
+`OptimizedDiscoveryResult` also carries `Options` (the options the run used), `StartTime`,
+`AverageProcessingTimePerAssemblyMs` and `PerformanceStatistics`, an `OptimizedDiscoveryResult.DiscoveryPerformanceStatistics` snapshot:
+`TotalExecutionTimeMs`, `TotalServicesDiscovered`, `CacheHitRatio`, `AssembliesFromCache`, `AssembliesProcessedFresh`,
+`PluginsExecuted` and `AverageProcessingTimePerAssemblyMs`.
+
+`AutoDiscoveryInfrastructureOptions` (the argument of `AddAutoDiscoveryInfrastructure`):
+
+| Member | Meaning |
+|---|---|
+| `EnablePerformanceMetrics` | `false` by default; `true` registers the real collector |
+| `AddNamingConvention<T>()` / `AddNamingConvention(instance)` | Add a convention; recorded in `CustomNamingConventionTypes` / `CustomNamingConventions` |
+| `AddPlugin<T>()` / `AddPlugin(instance)` | Add a plugin; recorded in `PluginTypes` / `PluginInstances` |
+
+The four lists are public and read-only (`List<T>` properties without a setter); the `Add*` methods return the options
+for chaining.
+
+Companion helpers on `IServiceCollection`, each also usable without `AddAutoDiscoveryInfrastructure`:
+
+| Helper | Does |
+|---|---|
+| `AddNamingConvention<T>()` | Adds `T` as a transient `INamingConvention` |
+| `AddServiceDiscoveryPlugin<T>()` | Adds `T` as a transient `IServiceDiscoveryPlugin` |
+| `UseAssemblyScanCache<T>()` | Removes the registered `IAssemblyScanCache` and registers `T` as a singleton |
+| `EnablePerformanceMonitoring()` | Removes the registered collector and registers `PerformanceMetricsCollector`; call it after `AddAutoDiscoveryInfrastructure` |
 
 `IOptimizedDiscoveryService` is mainly a diagnostics and tooling seam ("what would discovery register?"). It does not
 replace `AddAutoServices`.

@@ -72,6 +72,47 @@ The environment name is `AutoServiceOptions.EnvironmentName` when set (fluent `W
 `ASPNETCORE_ENVIRONMENT`, else `DOTNET_ENVIRONMENT`, else `Testing` when `IsTestEnvironment` is set, else
 `Production`. Fluent `When(context => context.Environment == ...)` sees the same name.
 
+### Building a context yourself
+
+The classes discovery uses are public, so a condition can be tested without running discovery:
+
+```csharp
+using System.Reflection;
+
+var configuration = new ConfigurationBuilder()
+    .AddInMemoryCollection(new Dictionary<string, string?> { ["FeatureFlags:Beta"] = "true", ["Tenant:Ready"] = "true" })
+    .Build();
+
+var context = new ConditionalContext(configuration, "Staging");     // (IConfiguration?, environment name)
+context.RegisterCustomCondition("tenant-ready", () => context.GetConfigValue("Tenant:Ready", false));
+
+bool beta = new StagingBetaCondition().Evaluate(context);          // true: Staging and FeatureFlags:Beta
+bool custom = context.EvaluateCustomCondition("tenant-ready");     // true
+context.CustomProperties["tenant"] = "acme";
+```
+
+- `ConditionalContext(configuration, environmentName)` creates an `EnvironmentContext(name)` and a
+  `ConfigurationFeatureFlagContext(configuration)`; a `null` environment name means `Production`. You can use both
+  classes on their own.
+- `ConfigurationFeatureFlagContext` reads `FeatureFlags:{flag}`. `IsEnabledFor(flag, context)` ignores the dictionary
+  and behaves like `IsEnabled(flag)`; `GetFlagValue<T>` returns the default for a missing key or without configuration.
+- `RegisterCustomCondition(name, Func<bool>)` adds a named condition to that one context. During discovery the engine
+  registers every entry of `AutoServiceOptions.CustomConditions` for you, each bound to the context it runs in.
+
+### The attribute itself
+
+`ConditionalServiceAttribute` exposes what it was built with and can evaluate itself:
+
+```csharp
+var attribute = typeof(RedisCacheProvider).GetCustomAttribute<ConditionalServiceAttribute>()!;
+Console.WriteLine($"{attribute.ConfigurationKey} = {attribute.ExpectedValue}");   // Cache:Provider = Redis
+bool matches = attribute.EvaluateCondition(new ConditionalContext(configuration, "Production"));
+```
+
+`ConfigurationKey` and `ExpectedValue` are set for the key/value form, `ConditionType` for the type forms (the generic
+attribute reports `typeof(TCondition)`). `EvaluateCondition` throws `InvalidOperationException` for an unusable
+`ConditionType`; discovery catches that and records `condition_failed`.
+
 ## Custom conditions
 
 `AutoServiceOptions.CustomConditions` maps a name to a `Func<IConditionalContext, bool>`. Condition types reach it

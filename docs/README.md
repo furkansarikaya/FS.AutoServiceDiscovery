@@ -11,6 +11,7 @@ API; if a sample and the library disagree, that is a documentation bug, please
 | [Getting started](GettingStarted.md) | Install, first service, how service types are chosen, the options |
 | [Service registration](ServiceRegistration.md) | `[ServiceRegistration]`: lifetimes, generic form, profiles, order, filters |
 | [Troubleshooting](Troubleshooting.md) | Why a class is not registered, errors, logging event ids |
+| [Public API index](ApiIndex.md) | Every public type and the page that explains it |
 
 ## Registration features
 

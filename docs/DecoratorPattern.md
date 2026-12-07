@@ -27,7 +27,7 @@ public class LoggingMessageSender(IMessageSender inner, ILogger<LoggingMessageSe
 ```
 
 Resolving `IMessageSender` returns a `LoggingMessageSender` around a `MessageSender`. The generic form is
-`[DecoratorService<IMessageSender>]` (`where TService : class`). Both forms have `Order` and `Profile`.
+`[DecoratorService<IMessageSender>]` (`where TService : class`). Both forms have `Order` and `Profile`; both expose the decorated type as `DecoratedServiceType`.
 
 ## How it is applied
 
