@@ -1,12 +1,15 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Diagnostics.Metrics;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using FS.AutoServiceDiscovery.Extensions.Architecture;
 using FS.AutoServiceDiscovery.Extensions.Architecture.Conventions;
 using FS.AutoServiceDiscovery.Extensions.Configuration;
 using FS.AutoServiceDiscovery.Extensions.Configuration.FluentConfiguration;
-using FS.AutoServiceDiscovery.Extensions.Performance;
+using FS.AutoServiceDiscovery.Extensions.Discovery;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace FS.AutoServiceDiscovery.Extensions.DependencyInjection;
 
@@ -81,11 +84,12 @@ public static class FluentServiceCollectionExtensions
     /// </code>
     /// </example>
     [RequiresUnreferencedCode("Auto service discovery uses reflection to scan assemblies and types.")]
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public static FluentAutoServiceConfigurationBuilder ConfigureAutoServices(this IServiceCollection services)
     {
         if (services == null) throw new ArgumentNullException(nameof(services));
 
-        return new FluentAutoServiceConfigurationBuilder(services);
+        return new FluentAutoServiceConfigurationBuilder(services, Assembly.GetCallingAssembly());
     }
 
     /// <summary>
@@ -132,13 +136,14 @@ public static class FluentServiceCollectionExtensions
     /// </code>
     /// </example>
     [RequiresUnreferencedCode("Auto service discovery uses reflection to scan assemblies and types.")]
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public static FluentAutoServiceConfigurationBuilder ConfigureAutoServicesFromCurrentAssembly(this IServiceCollection services)
     {
         if (services == null) throw new ArgumentNullException(nameof(services));
 
         var callingAssembly = Assembly.GetCallingAssembly();
-        
-        return new FluentAutoServiceConfigurationBuilder(services)
+
+        return new FluentAutoServiceConfigurationBuilder(services, callingAssembly)
             .FromAssemblies(callingAssembly);
     }
 
@@ -193,12 +198,13 @@ public static class FluentServiceCollectionExtensions
     /// </code>
     /// </example>
     [RequiresUnreferencedCode("Auto service discovery uses reflection to scan assemblies and types.")]
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public static FluentAutoServiceConfigurationBuilder ConfigureAutoServicesFromAssemblies(this IServiceCollection services, params Assembly[] assemblies)
     {
         if (services == null) throw new ArgumentNullException(nameof(services));
         if (assemblies == null) throw new ArgumentNullException(nameof(assemblies));
 
-        return new FluentAutoServiceConfigurationBuilder(services)
+        return new FluentAutoServiceConfigurationBuilder(services, Assembly.GetCallingAssembly())
             .FromAssemblies(assemblies);
     }
 }
@@ -226,7 +232,8 @@ public static class FluentServiceCollectionExtensions
 public class FluentAutoServiceConfigurationBuilder
 {
     private readonly IServiceCollection _services;
-    private readonly IFluentAutoServiceConfiguration _configuration;
+    private readonly FluentAutoServiceConfiguration _configuration;
+    private readonly Assembly _callingAssembly;
     private bool _enableScopeValidation;
     private bool _throwOnScopeViolation;
     private bool _useTryAddByDefault;
@@ -243,9 +250,13 @@ public class FluentAutoServiceConfigurationBuilder
     /// The service collection that will be the target for service registrations when the
     /// configuration is applied.
     /// </param>
-    internal FluentAutoServiceConfigurationBuilder(IServiceCollection services)
+    /// <param name="callingAssembly">
+    /// The assembly that called the public entry point; scanned when no assemblies are configured.
+    /// </param>
+    internal FluentAutoServiceConfigurationBuilder(IServiceCollection services, Assembly callingAssembly)
     {
         _services = services ?? throw new ArgumentNullException(nameof(services));
+        _callingAssembly = callingAssembly;
         _configuration = new FluentAutoServiceConfiguration();
 
         // Initialize the configuration context with the service collection
@@ -329,12 +340,11 @@ public class FluentAutoServiceConfigurationBuilder
     }
 
     /// <summary>
-    /// Adds a conditional constraint that must be satisfied for discovery to proceed.
-    /// This method enables complex conditional logic for service registration.
+    /// Adds a condition that must be satisfied for discovery to proceed. Conditions are combined with AND and
+    /// evaluated once in <see cref="Apply"/>; if any is false, nothing is registered.
     /// </summary>
     /// <param name="condition">
-    /// A predicate function that receives the configuration context and returns true
-    /// if the condition is satisfied.
+    /// A predicate that receives the configuration context and returns true if discovery should proceed.
     /// </param>
     /// <returns>This builder instance for method chaining.</returns>
     public FluentAutoServiceConfigurationBuilder When(Func<ConfigurationContext, bool> condition)
@@ -344,8 +354,8 @@ public class FluentAutoServiceConfigurationBuilder
     }
 
     /// <summary>
-    /// Adds a conditional constraint based on a simple configuration value check.
-    /// This is a convenience method for the common scenario of checking configuration values.
+    /// Adds a condition that the configuration value at <paramref name="configurationKey"/> equals
+    /// <paramref name="expectedValue"/> (case-insensitive). See <see cref="When(Func{ConfigurationContext, bool})"/>.
     /// </summary>
     /// <param name="configurationKey">The configuration key to check.</param>
     /// <param name="expectedValue">The expected value for the configuration key.</param>
@@ -431,15 +441,14 @@ public class FluentAutoServiceConfigurationBuilder
     }
 
     /// <summary>
-    /// Adds a custom naming convention using a type that will be instantiated via dependency injection.
-    /// This allows naming conventions to have their own dependencies injected during construction.
+    /// Adds a custom naming convention of the given type, created with its public parameterless constructor.
     /// </summary>
     /// <typeparam name="TNamingConvention">
     /// The type of naming convention to add.
     /// </typeparam>
     /// <returns>This builder instance for method chaining.</returns>
     public FluentAutoServiceConfigurationBuilder WithNamingConvention<TNamingConvention>()
-        where TNamingConvention : class, INamingConvention
+        where TNamingConvention : class, INamingConvention, new()
     {
         _configuration.WithNamingConvention<TNamingConvention>();
         return this;
@@ -461,15 +470,14 @@ public class FluentAutoServiceConfigurationBuilder
     }
 
     /// <summary>
-    /// Adds a service discovery plugin using a type that will be instantiated via dependency injection.
-    /// This allows plugins to have their own dependencies injected during construction.
+    /// Adds a service discovery plugin of the given type, created with its public parameterless constructor.
     /// </summary>
     /// <typeparam name="TPlugin">
     /// The type of plugin to add.
     /// </typeparam>
     /// <returns>This builder instance for method chaining.</returns>
     public FluentAutoServiceConfigurationBuilder WithPlugin<TPlugin>()
-        where TPlugin : class, IServiceDiscoveryPlugin
+        where TPlugin : class, IServiceDiscoveryPlugin, new()
     {
         _configuration.WithPlugin<TPlugin>();
         return this;
@@ -504,6 +512,50 @@ public class FluentAutoServiceConfigurationBuilder
     }
 
     /// <summary>
+    /// Sets the logger factory discovery logs to (<see cref="AutoServiceOptions.LoggerFactory"/>).
+    /// </summary>
+    /// <param name="loggerFactory">The logger factory to use.</param>
+    /// <returns>This builder instance for method chaining.</returns>
+    public FluentAutoServiceConfigurationBuilder WithLoggerFactory(ILoggerFactory loggerFactory)
+    {
+        _configuration.WithLoggerFactory(loggerFactory);
+        return this;
+    }
+
+    /// <summary>
+    /// Sets the clock discovery measures durations with (<see cref="AutoServiceOptions.TimeProvider"/>).
+    /// </summary>
+    /// <param name="timeProvider">The time provider to use.</param>
+    /// <returns>This builder instance for method chaining.</returns>
+    public FluentAutoServiceConfigurationBuilder WithTimeProvider(TimeProvider timeProvider)
+    {
+        _configuration.WithTimeProvider(timeProvider);
+        return this;
+    }
+
+    /// <summary>
+    /// Sets the meter factory discovery creates its meter with (<see cref="AutoServiceOptions.MeterFactory"/>).
+    /// </summary>
+    /// <param name="meterFactory">The meter factory to use.</param>
+    /// <returns>This builder instance for method chaining.</returns>
+    public FluentAutoServiceConfigurationBuilder WithMeterFactory(IMeterFactory meterFactory)
+    {
+        _configuration.WithMeterFactory(meterFactory);
+        return this;
+    }
+
+    /// <summary>
+    /// Sets the callback that receives the discovery report (<see cref="AutoServiceOptions.OnDiscoveryCompleted"/>).
+    /// </summary>
+    /// <param name="onDiscoveryCompleted">Called once per discovery with the report.</param>
+    /// <returns>This builder instance for method chaining.</returns>
+    public FluentAutoServiceConfigurationBuilder OnDiscoveryCompleted(Action<Reporting.DiscoveryReport> onDiscoveryCompleted)
+    {
+        _configuration.OnDiscoveryCompleted(onDiscoveryCompleted);
+        return this;
+    }
+
+    /// <summary>
     /// Configures the discovery process for test environments.
     /// This method applies test-specific settings such as excluding services marked with
     /// IgnoreInTests and optimizing for test execution speed over caching.
@@ -515,6 +567,20 @@ public class FluentAutoServiceConfigurationBuilder
     public FluentAutoServiceConfigurationBuilder ForTestEnvironment(bool isTestEnvironment = true)
     {
         _configuration.ForTestEnvironment(isTestEnvironment);
+        return this;
+    }
+
+    /// <summary>
+    /// Sets the environment name, overriding <c>ASPNETCORE_ENVIRONMENT</c> / <c>DOTNET_ENVIRONMENT</c>: it is
+    /// <see cref="ConfigurationContext.Environment"/> in <c>When(...)</c> conditions and validation rules, and the
+    /// environment <c>[ConditionalService]</c> conditions see.
+    /// </summary>
+    /// <param name="environment">The environment name, for example <c>"Staging"</c>.</param>
+    /// <returns>This builder instance for method chaining.</returns>
+    /// <exception cref="ArgumentException"><paramref name="environment"/> is null, empty or white space.</exception>
+    public FluentAutoServiceConfigurationBuilder WithEnvironment(string environment)
+    {
+        _configuration.WithEnvironment(environment);
         return this;
     }
 
@@ -545,24 +611,6 @@ public class FluentAutoServiceConfigurationBuilder
     public FluentAutoServiceConfigurationBuilder WithValidation(Func<ConfigurationContext, ConfigurationValidationResult> validationRule)
     {
         _configuration.WithValidation(validationRule);
-        return this;
-    }
-
-    /// <summary>
-    /// Enables or disables keyed services support for the discovery process.
-    /// When enabled, services with ServiceKey attributes will be registered as keyed services.
-    /// </summary>
-    /// <param name="enabled">True to enable keyed services support, false to disable.</param>
-    /// <returns>This builder instance for method chaining.</returns>
-    /// <remarks>
-    /// Keyed services require .NET 8.0 or later. When enabled, services decorated with
-    /// ServiceKey in their <see cref="Attributes.ServiceRegistrationAttribute"/> will be
-    /// registered using the keyed service APIs.
-    /// </remarks>
-    public FluentAutoServiceConfigurationBuilder WithKeyedServices(bool enabled = true)
-    {
-        // Keyed services are handled automatically based on ServiceKey attribute property.
-        // This method serves as a documentation marker for discoverability.
         return this;
     }
 
@@ -638,61 +686,29 @@ public class FluentAutoServiceConfigurationBuilder
     [RequiresUnreferencedCode("Auto service discovery uses reflection to scan assemblies and types.")]
     public IServiceCollection Apply()
     {
-        // Build the options from the fluent configuration
-        var options = _configuration.BuildOptions();
-        
-        // Get the assemblies to scan
-        var assemblies = _configuration.Assemblies.ToArray();
-        
-        // If no assemblies were specified, default to the calling assembly
-        if (assemblies.Length == 0)
+        // No assemblies configured: scan the assembly that called ConfigureAutoServices(). Added before
+        // BuildOptions so the "no assemblies" validation rule sees it.
+        if (_configuration.Assemblies.Count == 0)
         {
-            assemblies = [Assembly.GetCallingAssembly()];
+            _configuration.FromAssemblies(_callingAssembly);
         }
+
+        var options = _configuration.BuildOptions();
+        var assemblies = _configuration.Assemblies.ToArray();
 
         // Apply fluent-level settings to options
         options.EnableScopeValidation = _enableScopeValidation;
         options.ThrowOnScopeViolation = _throwOnScopeViolation;
         options.UseTryAddByDefault = _useTryAddByDefault;
 
-        // Apply the configuration using the appropriate discovery method
-        if (options.EnablePerformanceOptimizations)
+        return DiscoveryEngine.Register(_services, new DiscoveryRequest
         {
-            return _services.AddAutoServicesWithPerformanceOptimizations(
-                opts => CopyOptionsToTarget(options, opts),
-                assemblies);
-        }
-        else
-        {
-            return _services.AddAutoServices(
-                opts => CopyOptionsToTarget(options, opts),
-                assemblies);
-        }
-    }
-
-    /// <summary>
-    /// Copies configuration values from the fluent options to the target options object.
-    /// This method handles the translation between the fluent configuration format and
-    /// the standard AutoServiceOptions format used by the core discovery system.
-    /// </summary>
-    /// <param name="source">The options built from the fluent configuration.</param>
-    /// <param name="target">The target options object to populate.</param>
-    private static void CopyOptionsToTarget(AutoServiceOptions source, AutoServiceOptions target)
-    {
-        target.Profile = source.Profile;
-        target.IsTestEnvironment = source.IsTestEnvironment;
-        target.EnableLogging = source.EnableLogging;
-        target.Configuration = source.Configuration;
-        target.EnablePerformanceOptimizations = source.EnablePerformanceOptimizations;
-        target.EnableParallelProcessing = source.EnableParallelProcessing;
-        target.EnablePerformanceMetrics = source.EnablePerformanceMetrics;
-        target.CustomCache = source.CustomCache;
-        target.MaxDegreeOfParallelism = source.MaxDegreeOfParallelism;
-        target.EnablePlugins = source.EnablePlugins;
-        target.UseTryAddByDefault = source.UseTryAddByDefault;
-        target.EnableScopeValidation = source.EnableScopeValidation;
-        target.ThrowOnScopeViolation = source.ThrowOnScopeViolation;
-        target.TypeExcludeFilters = source.TypeExcludeFilters;
-        target.TypeIncludeFilters = source.TypeIncludeFilters;
+            Options = options,
+            Assemblies = assemblies,
+            Plugins = _configuration.Plugins,
+            NamingConventions = _configuration.NamingConventions.Count == 0
+                ? null
+                : new NamingConventionResolver(_configuration.NamingConventions, options.TimeProvider)
+        });
     }
 }

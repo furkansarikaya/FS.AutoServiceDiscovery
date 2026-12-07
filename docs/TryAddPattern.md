@@ -1,121 +1,53 @@
-# TryAdd Pattern
+# TryAdd
 
-The TryAdd pattern prevents duplicate service registrations in the dependency injection container. When enabled, a service is only registered if no existing registration for the same service type is already present. FS.AutoServiceDiscovery v10.0.2 supports TryAdd both at the per-service level through the attribute and globally through the options.
+`TryAdd` registers a service only when no registration for the same service type exists yet. It is how modules and
+libraries offer defaults the application can override.
 
-## Why TryAdd Matters
-
-In modular applications, multiple modules or assemblies may attempt to register the same service interface. Without TryAdd, the last registration wins, which can silently override an intentional registration from another module. With TryAdd, the first registration is preserved, making the registration order predictable and preventing accidental overrides.
-
-Internally, the library uses `ServiceCollectionDescriptorExtensions.TryAdd` from `Microsoft.Extensions.DependencyInjection.Extensions`, which checks the `ServiceType` on the descriptor before adding it.
-
-## Per-Service TryAdd
-
-Set `UseTryAdd = true` on the `ServiceRegistrationAttribute` to enable TryAdd for a specific service:
+## Per class
 
 ```csharp
-[ServiceRegistration(ServiceLifetime.Scoped, UseTryAdd = true)]
-public class DefaultUserService : IUserService
-{
-    // This registration is skipped if IUserService is already registered
-}
-```
-
-This is useful when you provide a default implementation that should only be used if the consuming application has not registered its own.
-
-## Global TryAdd via Options
-
-To enable TryAdd for all auto-discovered services, set `UseTryAddByDefault = true` on `AutoServiceOptions`:
-
-```csharp
-builder.Services.AddAutoServices(options =>
-{
-    options.UseTryAddByDefault = true;
-}, Assembly.GetExecutingAssembly());
-```
-
-When this option is enabled, every discovered service uses TryAdd unless the individual attribute explicitly opts out. The attribute-level `UseTryAdd` property takes precedence when explicitly set.
-
-The same setting is available through the fluent API:
-
-```csharp
-builder.Services.ConfigureAutoServices()
-    .FromAssemblies(Assembly.GetExecutingAssembly())
-    .WithTryAdd()
-    .Apply();
-```
-
-## Modular Application Scenario
-
-Consider an application composed of a core module and optional feature modules:
-
-```csharp
-// Core module: provides default implementations
-[ServiceRegistration(ServiceLifetime.Scoped, UseTryAdd = true)]
-public class DefaultNotificationService : INotificationService
-{
-    public Task NotifyAsync(string message) => Task.CompletedTask;
-}
-
-// Premium module: provides a richer implementation
-[ServiceRegistration(ServiceLifetime.Scoped)]
-public class PremiumNotificationService : INotificationService
-{
-    public Task NotifyAsync(string message)
-    {
-        // Send push notification, email, and SMS
-    }
-}
-```
-
-If the premium module's assembly is scanned first, its `PremiumNotificationService` is registered normally. When the core module is scanned afterward, the `DefaultNotificationService` uses TryAdd and is skipped because `INotificationService` already has a registration.
-
-Control scanning order through the `Order` property or by ordering the assembly list passed to `AddAutoServices`.
-
-## Library and Framework Default Registrations
-
-Library authors can use TryAdd to provide sensible defaults that host applications can override:
-
-```csharp
-// In a shared library package
 [ServiceRegistration(ServiceLifetime.Singleton, UseTryAdd = true)]
-public class InMemoryCache : ICacheProvider
-{
-    // Simple default cache; applications can register Redis, Memcached, etc.
-}
+public class DefaultTryAddCache : ITryAddCache;
 ```
 
-The host application registers its own `ICacheProvider` normally (without TryAdd). Because it runs first, the library's default is skipped:
+When `ITryAddCache` is already in the collection (registered before `AddAutoServices` ran, or by a class with a lower
+`Order`), this class is skipped and the skip is counted as a duplicate prevented.
+
+## For every registration
 
 ```csharp
-// In the host application
-[ServiceRegistration(ServiceLifetime.Singleton)]
-public class RedisCacheProvider : ICacheProvider
-{
-    // Production-grade cache
-}
+services.AddAutoServices(options => options.UseTryAddByDefault = true);
 ```
 
-## Interaction with Keyed Services
+Fluent form: `.WithTryAdd()`. `UseTryAddByDefault` applies to plain registrations, open generic registrations and
+registrations returned by plugins.
 
-When TryAdd is combined with [keyed services](KeyedServices.md), the duplicate check considers both the service type and the service key. Two registrations for the same interface but different keys are treated as distinct:
+## Which class wins
+
+Registrations are added in ascending `Order`, so the lowest `Order` wins among several `UseTryAdd` classes for one
+service type, regardless of declaration order:
 
 ```csharp
-[ServiceRegistration(ServiceLifetime.Scoped, ServiceKey = "primary", UseTryAdd = true)]
-public class PrimaryStore : IDataStore { }
+[ServiceRegistration(ServiceLifetime.Singleton, UseTryAdd = true, Order = 2)]
+public class SecondaryFallbackPolicy : IFallbackPolicy;
 
-[ServiceRegistration(ServiceLifetime.Scoped, ServiceKey = "backup", UseTryAdd = true)]
-public class BackupStore : IDataStore { }
+[ServiceRegistration(ServiceLifetime.Singleton, UseTryAdd = true, Order = 1)]
+public class PrimaryFallbackPolicy : IFallbackPolicy;
 ```
 
-Both registrations succeed because they target different keys.
+## Overriding a default from the application
 
-## Interaction with Multiple Interface Registration
+```csharp
+var services = new ServiceCollection();
+services.AddSingleton<IOverridableMailer, CustomMailer>();      // the application's own choice, registered first
+services.AddAutoServices(options => options.UseTryAddByDefault = true, typeof(Program).Assembly);
+```
 
-When using the `ServiceTypes` property (see [Multiple Interface Registration](MultipleInterfaceRegistration.md)), TryAdd is evaluated independently for each service type in the array. If `IUserService` is already registered but `IProfileService` is not, only the `IProfileService` registration proceeds.
+## Details
 
-## Best Practices
-
-- Use TryAdd on default or fallback implementations in shared libraries.
-- Use `UseTryAddByDefault = true` globally when scanning assemblies that may overlap.
-- Be deliberate about assembly scan order when relying on TryAdd; the first registration wins.
-- Combine TryAdd with logging (`EnableLogging = true`) to see which registrations are skipped during startup.
+- A TryAdd registration of a class with several service types is decided per service type.
+- Keyed registrations are compared by service type and key.
+- `UseTryAdd` only looks at what is already in the collection; registrations added *after* discovery are not
+  prevented.
+- Prevented duplicates are visible in the [discovery report](DiscoveryReport.md) (`DuplicatesPrevented`), as log event
+  301 (Debug) and as `fs.auto_service_discovery.services.duplicates_prevented` ([Telemetry](Telemetry.md)).

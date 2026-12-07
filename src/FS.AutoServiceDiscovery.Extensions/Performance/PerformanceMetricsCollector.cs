@@ -29,9 +29,25 @@ public class PerformanceMetricsCollector : IPerformanceMetricsCollector
     
     // Overall system metrics
     private long _totalServiceRegistrations = 0;
-    private long _totalRegistrationTime = 0; // in milliseconds
+    private long _totalRegistrationTicks = 0; // durations are summed in ticks: millisecond sums lose sub-millisecond scans
     private long _totalFailedRegistrations = 0;
-    private DateTime _startTime = DateTime.UtcNow;
+    private readonly TimeProvider _timeProvider;
+    private DateTime _startTime;
+
+    /// <summary>
+    /// Creates an empty collector.
+    /// </summary>
+    /// <param name="timeProvider">
+    /// Clock for the collection period and scan times. Defaults to <see cref="TimeProvider.System"/> (also when the
+    /// container has no <see cref="TimeProvider"/> registered).
+    /// </param>
+    public PerformanceMetricsCollector(TimeProvider? timeProvider = null)
+    {
+        _timeProvider = timeProvider ?? TimeProvider.System;
+        _startTime = UtcNow;
+    }
+
+    private DateTime UtcNow => _timeProvider.GetUtcNow().UtcDateTime;
 
     /// <summary>
     /// Records assembly scanning performance with thread-safe aggregation.
@@ -46,7 +62,7 @@ public class PerformanceMetricsCollector : IPerformanceMetricsCollector
         
         // Thread-safe updates using Interlocked operations
         Interlocked.Increment(ref metrics.ScanCount);
-        Interlocked.Add(ref metrics.TotalScanTimeMs, (long)scanDuration.TotalMilliseconds);
+        Interlocked.Add(ref metrics.TotalScanTicks, scanDuration.Ticks);
         Interlocked.Add(ref metrics.TotalServicesFound, servicesFound);
         
         if (wasSuccessful)
@@ -59,7 +75,7 @@ public class PerformanceMetricsCollector : IPerformanceMetricsCollector
         }
 
         // Update last scan time (this is a simple assignment, which is atomic for DateTime)
-        metrics.LastScanTime = DateTime.UtcNow;
+        metrics.LastScanTime = UtcNow;
     }
 
     /// <summary>
@@ -73,7 +89,7 @@ public class PerformanceMetricsCollector : IPerformanceMetricsCollector
         var metrics = _cacheMetrics.GetOrAdd(operation, _ => new CacheMetrics { OperationType = operation });
         
         Interlocked.Increment(ref metrics.OperationCount);
-        Interlocked.Add(ref metrics.TotalOperationTimeMs, (long)operationDuration.TotalMilliseconds);
+        Interlocked.Add(ref metrics.TotalOperationTicks, operationDuration.Ticks);
         
         if (wasHit)
         {
@@ -96,7 +112,7 @@ public class PerformanceMetricsCollector : IPerformanceMetricsCollector
         var metrics = _pluginMetrics.GetOrAdd(pluginName, _ => new PluginMetrics { PluginName = pluginName });
         
         Interlocked.Increment(ref metrics.ExecutionCount);
-        Interlocked.Add(ref metrics.TotalExecutionTimeMs, (long)executionDuration.TotalMilliseconds);
+        Interlocked.Add(ref metrics.TotalExecutionTicks, executionDuration.Ticks);
         Interlocked.Add(ref metrics.TotalServicesDiscovered, servicesDiscovered);
         
         if (validationResult.IsValid)
@@ -118,36 +134,44 @@ public class PerformanceMetricsCollector : IPerformanceMetricsCollector
     public void RecordServiceRegistration(int serviceCount, TimeSpan registrationDuration, int failedRegistrations)
     {
         Interlocked.Add(ref _totalServiceRegistrations, serviceCount);
-        Interlocked.Add(ref _totalRegistrationTime, (long)registrationDuration.TotalMilliseconds);
+        Interlocked.Add(ref _totalRegistrationTicks, registrationDuration.Ticks);
         Interlocked.Add(ref _totalFailedRegistrations, failedRegistrations);
     }
 
     /// <summary>
-    /// Records custom metrics for specialized monitoring needs.
+    /// Records custom metrics for specialized monitoring needs; they appear in
+    /// <see cref="PerformanceMetricsSummary.CustomMetrics"/>.
     /// 
     /// This flexibility allows plugins and extensions to contribute their own metrics
-    /// without requiring changes to the core collector interface.
+    /// without requiring changes to the core collector interface. The tags of the first recording of a metric name
+    /// are kept (copied); later tags are ignored.
     /// </summary>
     public void RecordCustomMetric(string metricName, double value, Dictionary<string, string>? tags = null)
     {
-        var metric = _customMetrics.GetOrAdd(metricName, _ => new CustomMetric 
-        { 
-            Name = metricName,
-            Tags = tags ?? new Dictionary<string, string>()
-        });
+        var metric = _customMetrics.GetOrAdd(metricName, static (name, firstTags) => new CustomMetric
+        {
+            Name = name,
+            Tags = firstTags is null ? [] : new Dictionary<string, string>(firstTags)
+        }, tags);
         
         Interlocked.Increment(ref metric.RecordCount);
-        
-        // For simplicity, we'll track sum and let the summary calculate averages
-        // In a production system, you might want more sophisticated aggregation
-        var longValue = (long)(value * 1000); // Store as integer to avoid floating point concurrency issues
-        Interlocked.Add(ref metric.TotalValue, longValue);
-        
-        // Update min/max values (these operations are not perfectly thread-safe but close enough for metrics)
-        if (value < metric.MinValue || metric.MinValue == 0)
-            metric.MinValue = value;
-        if (value > metric.MaxValue)
-            metric.MaxValue = value;
+        Update(ref metric.TotalValue, value, static (total, v) => total + v);
+        Update(ref metric.MinValue, value, Math.Min);
+        Update(ref metric.MaxValue, value, Math.Max);
+    }
+
+    /// <summary>Lock-free read-modify-write of a double.</summary>
+    private static void Update(ref double location, double value, Func<double, double, double> combine)
+    {
+        var current = Volatile.Read(ref location);
+        while (true)
+        {
+            var updated = combine(current, value);
+            var observed = Interlocked.CompareExchange(ref location, updated, current);
+            if (observed.Equals(current))
+                return;
+            current = observed;
+        }
     }
 
     /// <summary>
@@ -161,7 +185,7 @@ public class PerformanceMetricsCollector : IPerformanceMetricsCollector
         var summary = new PerformanceMetricsSummary
         {
             CollectionStartTime = _startTime,
-            CollectionEndTime = DateTime.UtcNow
+            CollectionEndTime = UtcNow
         };
 
         // Aggregate assembly metrics
@@ -169,7 +193,7 @@ public class PerformanceMetricsCollector : IPerformanceMetricsCollector
         {
             AssemblyName = m.AssemblyName,
             ScanCount = m.ScanCount,
-            AverageScanTimeMs = m.ScanCount > 0 ? (double)m.TotalScanTimeMs / m.ScanCount : 0,
+            AverageScanTimeMs = m.ScanCount > 0 ? Milliseconds(m.TotalScanTicks) / m.ScanCount : 0,
             TotalServicesFound = m.TotalServicesFound,
             SuccessRate = m.ScanCount > 0 ? (double)m.SuccessfulScans / m.ScanCount * 100 : 0,
             LastScanTime = m.LastScanTime
@@ -181,7 +205,7 @@ public class PerformanceMetricsCollector : IPerformanceMetricsCollector
             OperationType = m.OperationType,
             OperationCount = m.OperationCount,
             HitRate = m.OperationCount > 0 ? (double)m.HitCount / m.OperationCount * 100 : 0,
-            AverageOperationTimeMs = m.OperationCount > 0 ? (double)m.TotalOperationTimeMs / m.OperationCount : 0
+            AverageOperationTimeMs = m.OperationCount > 0 ? Milliseconds(m.TotalOperationTicks) / m.OperationCount : 0
         }).ToList();
 
         // Aggregate plugin metrics
@@ -189,15 +213,30 @@ public class PerformanceMetricsCollector : IPerformanceMetricsCollector
         {
             PluginName = m.PluginName,
             ExecutionCount = m.ExecutionCount,
-            AverageExecutionTimeMs = m.ExecutionCount > 0 ? (double)m.TotalExecutionTimeMs / m.ExecutionCount : 0,
+            AverageExecutionTimeMs = m.ExecutionCount > 0 ? Milliseconds(m.TotalExecutionTicks) / m.ExecutionCount : 0,
             TotalServicesDiscovered = m.TotalServicesDiscovered,
             SuccessRate = m.ExecutionCount > 0 ? (double)m.SuccessfulExecutions / m.ExecutionCount * 100 : 0,
-            AverageErrorsPerExecution = m.ExecutionCount > 0 ? (double)m.TotalErrors / m.ExecutionCount : 0
+            AverageErrorsPerExecution = m.ExecutionCount > 0 ? (double)m.TotalErrors / m.ExecutionCount : 0,
+            AverageWarningsPerExecution = m.ExecutionCount > 0 ? (double)m.TotalWarnings / m.ExecutionCount : 0
         }).ToList();
+
+        summary.CustomMetrics = _customMetrics.Values.Select(m =>
+        {
+            var count = Interlocked.Read(ref m.RecordCount);
+            return new PerformanceMetricsSummary.CustomMetricSummary
+            {
+                Name = m.Name,
+                RecordCount = count,
+                Total = Volatile.Read(ref m.TotalValue),
+                Minimum = count > 0 ? Volatile.Read(ref m.MinValue) : 0,
+                Maximum = count > 0 ? Volatile.Read(ref m.MaxValue) : 0,
+                Tags = new Dictionary<string, string>(m.Tags)
+            };
+        }).OrderBy(m => m.Name, StringComparer.Ordinal).ToList();
 
         // Overall system metrics
         summary.TotalServiceRegistrations = _totalServiceRegistrations;
-        summary.AverageRegistrationTimeMs = _totalServiceRegistrations > 0 ? (double)_totalRegistrationTime / _totalServiceRegistrations : 0;
+        summary.AverageRegistrationTimeMs = _totalServiceRegistrations > 0 ? Milliseconds(_totalRegistrationTicks) / _totalServiceRegistrations : 0;
         summary.RegistrationFailureRate = _totalServiceRegistrations > 0 ? (double)_totalFailedRegistrations / _totalServiceRegistrations * 100 : 0;
 
         return summary;
@@ -214,17 +253,19 @@ public class PerformanceMetricsCollector : IPerformanceMetricsCollector
         _customMetrics.Clear();
         
         _totalServiceRegistrations = 0;
-        _totalRegistrationTime = 0;
+        _totalRegistrationTicks = 0;
         _totalFailedRegistrations = 0;
-        _startTime = DateTime.UtcNow;
+        _startTime = UtcNow;
     }
+
+    private static double Milliseconds(long ticks) => (double)ticks / TimeSpan.TicksPerMillisecond;
 
     // Internal metric storage classes
     private class AssemblyMetrics
     {
         public string AssemblyName = string.Empty;
         public long ScanCount = 0;
-        public long TotalScanTimeMs = 0;
+        public long TotalScanTicks = 0;
         public long TotalServicesFound = 0;
         public long SuccessfulScans = 0;
         public long FailedScans = 0;
@@ -235,7 +276,7 @@ public class PerformanceMetricsCollector : IPerformanceMetricsCollector
     {
         public string OperationType = string.Empty;
         public long OperationCount = 0;
-        public long TotalOperationTimeMs = 0;
+        public long TotalOperationTicks = 0;
         public long HitCount = 0;
         public long MissCount = 0;
     }
@@ -244,7 +285,7 @@ public class PerformanceMetricsCollector : IPerformanceMetricsCollector
     {
         public string PluginName = string.Empty;
         public long ExecutionCount = 0;
-        public long TotalExecutionTimeMs = 0;
+        public long TotalExecutionTicks = 0;
         public long TotalServicesDiscovered = 0;
         public long SuccessfulExecutions = 0;
         public long FailedExecutions = 0;
@@ -256,9 +297,9 @@ public class PerformanceMetricsCollector : IPerformanceMetricsCollector
     {
         public string Name = string.Empty;
         public long RecordCount = 0;
-        public long TotalValue = 0; // Stored as long for thread safety
-        public double MinValue = 0;
-        public double MaxValue = 0;
+        public double TotalValue;
+        public double MinValue = double.PositiveInfinity;
+        public double MaxValue = double.NegativeInfinity;
         public Dictionary<string, string> Tags = new();
     }
 }

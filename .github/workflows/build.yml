@@ -1,0 +1,66 @@
+name: build
+
+on:
+  push:
+    branches: [main, 'release/**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # patch coverage diffs against the PR base branch
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      - name: Restore
+        run: dotnet restore
+
+      - name: Build
+        run: dotnet build --configuration Release --no-restore
+
+      - name: Test (with coverage)
+        run: >-
+          dotnet test --configuration Release --no-build --
+          --coverage --coverage-output-format cobertura --coverage-output coverage.cobertura.xml
+          --coverage-settings ${{ github.workspace }}/tests/coverage.runsettings
+
+      # Gates follow Google's coverage guidance (testing.googleblog.com/2020/08/code-coverage-best-practices.html):
+      # 90% is an "exemplary" project-wide floor, and per-change coverage is what keeps it from eroding.
+      # Branch coverage is gated lower because async/iterator state machines add compiler-generated branches
+      # that tests cannot reach.
+      - name: Coverage gates
+        run: >-
+          python3 tests/coverage_report.py TestResults/coverage.cobertura.xml --files
+          --min-line 90 --min-branch 85
+          ${{ github.event_name == 'pull_request' && format('--diff-base origin/{0} --min-diff-line 90', github.base_ref) || '' }}
+          --summary "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: coverage-report
+          path: TestResults/coverage.cobertura.xml
+
+      - name: Check for vulnerable packages
+        run: dotnet list package --vulnerable --include-transitive 2>&1 | tee vuln.txt && ! grep -q "has the following vulnerable packages" vuln.txt
+
+      - name: Pack
+        run: dotnet pack src/FS.AutoServiceDiscovery.Extensions/FS.AutoServiceDiscovery.Extensions.csproj --configuration Release --no-build --output artifacts
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: nuget-packages
+          path: artifacts/*

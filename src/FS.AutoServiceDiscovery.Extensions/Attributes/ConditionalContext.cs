@@ -84,7 +84,8 @@ public class ConditionalContext : IConditionalContext
         
         try
         {
-            return Configuration.GetValue<T>(key) ?? defaultValue;
+            // GetValue<T>(key) returns default(T), not defaultValue, for a missing value-type key.
+            return Configuration.GetValue(key, defaultValue) ?? defaultValue;
         }
         catch
         {

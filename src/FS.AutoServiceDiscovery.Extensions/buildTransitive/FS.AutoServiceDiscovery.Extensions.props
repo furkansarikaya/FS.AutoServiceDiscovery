@@ -1,0 +1,9 @@
+<Project>
+    <!-- Imported into every project that references FS.AutoServiceDiscovery.Extensions (directly or transitively).
+         The package's source generator writes a compile-time discovery manifest; turn it off with
+         <AutoServiceDiscoveryGenerateManifest>false</AutoServiceDiscoveryGenerateManifest>, discovery then scans the
+         assembly by reflection. The ASD analyzer warnings are independent of this property. -->
+    <ItemGroup>
+        <CompilerVisibleProperty Include="AutoServiceDiscoveryGenerateManifest" />
+    </ItemGroup>
+</Project>

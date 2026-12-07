@@ -1,0 +1,49 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <PropertyGroup>
+        <TargetFramework>net11.0</TargetFramework>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <Nullable>enable</Nullable>
+        <OutputType>Exe</OutputType>
+        <IsPackable>false</IsPackable>
+        <IsTestProject>true</IsTestProject>
+        <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <PackageReference Include="xunit.v3" Version="4.0.4" />
+        <PackageReference Include="xunit.runner.visualstudio" Version="4.0.2" PrivateAssets="all" />
+        <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="11.0.0" />
+        <PackageReference Include="Microsoft.Extensions.Logging" Version="11.0.0" />
+        <PackageReference Include="Microsoft.Extensions.Configuration" Version="11.0.0" />
+        <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" Version="11.0.1" />
+        <PackageReference Include="Microsoft.Testing.Extensions.CodeCoverage" Version="18.12.0" />
+        <!-- Generator tests drive the source generator and analyzer in memory (CSharpGeneratorDriver). Same version as
+             the generator project compiles against. -->
+        <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.14.0" />
+    </ItemGroup>
+
+    <!-- Fixture assemblies: each scenario scans only the assembly holding the types it needs, never the test
+         assembly itself (which would make every test see every fixture type). -->
+    <ItemGroup>
+        <ProjectReference Include="..\..\src\FS.AutoServiceDiscovery.Extensions\FS.AutoServiceDiscovery.Extensions.csproj" />
+        <ProjectReference Include="..\..\src\FS.AutoServiceDiscovery.Extensions.Generators\FS.AutoServiceDiscovery.Extensions.Generators.csproj" />
+        <ProjectReference Include="..\FS.AutoServiceDiscovery.Extensions.Tests.Fixtures.Basic\FS.AutoServiceDiscovery.Extensions.Tests.Fixtures.Basic.csproj" />
+        <ProjectReference Include="..\FS.AutoServiceDiscovery.Extensions.Tests.Fixtures.Generics\FS.AutoServiceDiscovery.Extensions.Tests.Fixtures.Generics.csproj" />
+        <ProjectReference Include="..\FS.AutoServiceDiscovery.Extensions.Tests.Fixtures.Decorators\FS.AutoServiceDiscovery.Extensions.Tests.Fixtures.Decorators.csproj" />
+        <ProjectReference Include="..\FS.AutoServiceDiscovery.Extensions.Tests.Fixtures.Conditional\FS.AutoServiceDiscovery.Extensions.Tests.Fixtures.Conditional.csproj" />
+        <ProjectReference Include="..\FS.AutoServiceDiscovery.Extensions.Tests.Fixtures.Scopes\FS.AutoServiceDiscovery.Extensions.Tests.Fixtures.Scopes.csproj" />
+        <ProjectReference Include="..\FS.AutoServiceDiscovery.Extensions.Tests.Fixtures.GenericAttributes\FS.AutoServiceDiscovery.Extensions.Tests.Fixtures.GenericAttributes.csproj" />
+        <ProjectReference Include="..\FS.AutoServiceDiscovery.Extensions.Tests.Fixtures.Verification\FS.AutoServiceDiscovery.Extensions.Tests.Fixtures.Verification.csproj" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <Using Include="Xunit" />
+    </ItemGroup>
+
+  <!-- Half the cores, as in FS.Mediator: keeps per-test durations stable while the first tests JIT-compile. -->
+  <ItemGroup>
+    <Content Include="xunit.runner.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

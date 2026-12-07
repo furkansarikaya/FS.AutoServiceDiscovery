@@ -1,5 +1,8 @@
+using System.Diagnostics.Metrics;
 using FS.AutoServiceDiscovery.Extensions.Caching;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace FS.AutoServiceDiscovery.Extensions.Configuration;
 
@@ -37,61 +40,105 @@ public class AutoServiceOptions
     /// Default is false.
     /// </summary>
     public bool IsTestEnvironment { get; set; } = false;
+
+    /// <summary>
+    /// Gets or sets the environment name <c>[ConditionalService]</c> conditions see
+    /// (<see cref="Attributes.IConditionalContext.Environment"/>). When null (the default) it is the value of the
+    /// <c>ASPNETCORE_ENVIRONMENT</c> variable, else <c>DOTNET_ENVIRONMENT</c>, else <c>Testing</c> when
+    /// <see cref="IsTestEnvironment"/> is set, else <c>Production</c>. Fluent <c>WithEnvironment(name)</c> sets it.
+    /// </summary>
+    public string? EnvironmentName { get; set; }
+
+    /// <summary>Reads environment variables for <see cref="EnvironmentName"/>; tests replace it instead of changing the process environment.</summary>
+    internal Func<string, string?>? EnvironmentVariableReader { get; set; }
     
     /// <summary>
-    /// Gets or sets whether to enable logging of service registration operations.
-    /// When enabled, each registered service will be logged to the console.
+    /// Gets or sets whether discovery writes log messages (to <see cref="LoggerFactory"/>, or else to an
+    /// <see cref="ILoggerFactory"/> instance registered in the service collection). When false, nothing is logged.
     /// Default is true.
     /// </summary>
     public bool EnableLogging { get; set; } = true;
     
     /// <summary>
+    /// Gets or sets the logger factory discovery logs to. When null, an <see cref="ILoggerFactory"/> instance
+    /// registered in the service collection (e.g. <c>services.AddSingleton&lt;ILoggerFactory&gt;(factory)</c>) is used;
+    /// a factory registered by type, as <c>AddLogging()</c> does, cannot be used before the container is built, so
+    /// discovery then does not log. Ignored when <see cref="EnableLogging"/> is false.
+    /// </summary>
+    public ILoggerFactory? LoggerFactory { get; set; }
+
+    /// <summary>
+    /// Gets or sets the clock discovery measures durations with (log messages, metrics and spans). Default is
+    /// <see cref="TimeProvider.System"/>; tests can pass a fake provider to get exact, repeatable durations.
+    /// </summary>
+    /// <exception cref="ArgumentNullException">The value is null.</exception>
+    public TimeProvider TimeProvider
+    {
+        get;
+        set => field = value ?? throw new ArgumentNullException(nameof(value));
+    } = TimeProvider.System;
+
+    /// <summary>
+    /// Gets or sets the meter factory discovery creates its <see cref="Meter"/> with
+    /// (<see cref="Diagnostics.AutoServiceDiscoveryTelemetry.MeterName"/>, one set of instruments per factory). When
+    /// null, metrics go to a process-wide static meter of the same name. A factory keeps the measurements of one host
+    /// or test apart from the others.
+    /// </summary>
+    public IMeterFactory? MeterFactory { get; set; }
+
+    /// <summary>
+    /// Gets or sets a callback that receives the <see cref="Reporting.DiscoveryReport"/> of every discovery that uses
+    /// these options: registered services and the rule that chose their service type, skipped classes with the reason,
+    /// decorators, scanned assemblies, scope validation and duration. Called once per discovery, after registration,
+    /// also when a fluent <c>When(...)</c> condition skipped the discovery; not called when discovery throws. The report
+    /// is collected only when this is set. Default is null.
+    /// </summary>
+    public Action<Reporting.DiscoveryReport>? OnDiscoveryCompleted { get; set; }
+
+    /// <summary>
     /// Gets or sets the configuration instance used for conditional service registration.
     /// Required for services that use <see cref="Attributes.ConditionalServiceAttribute"/>.
     /// </summary>
     public IConfiguration? Configuration { get; set; }
+
+    /// <summary>
+    /// Gets or sets named conditions that <see cref="Attributes.IServiceCondition"/> implementations can query with
+    /// <see cref="Attributes.IConditionalContext.EvaluateCustomCondition"/>. Each receives the same context.
+    /// Names are case-sensitive.
+    /// </summary>
+    public Dictionary<string, Func<Attributes.IConditionalContext, bool>> CustomConditions { get; set; } = new(StringComparer.Ordinal);
     
     /// <summary>
-    /// Gets or sets whether to enable performance optimizations such as caching and parallel processing.
-    /// When enabled, the discovery process will use assembly caching and optimized scanning algorithms.
-    /// Default is true.
+    /// Gets or sets whether assembly scans go through the assembly scan cache: <see cref="CustomCache"/> when set,
+    /// otherwise a process-wide in-memory cache. Only the raw candidate types are cached; every other option is
+    /// applied after the cache, so it never changes what is registered. Default is true.
     /// </summary>
     public bool EnablePerformanceOptimizations { get; set; } = true;
     
     /// <summary>
-    /// Gets or sets whether to enable parallel processing when scanning multiple assemblies.
-    /// This can significantly improve performance when scanning many large assemblies.
-    /// Default is true.
+    /// Gets or sets whether several assemblies may be scanned in parallel. Only discoveries of four or more
+    /// assemblies are parallelized; registrations come out in the same order either way. Default is true.
     /// </summary>
     public bool EnableParallelProcessing { get; set; } = true;
     
     /// <summary>
-    /// Gets or sets the custom assembly scan cache implementation.
-    /// If not provided, a default in-memory cache will be used.
+    /// Gets or sets the assembly scan cache to use instead of the process-wide default cache. Used only when
+    /// <see cref="EnablePerformanceOptimizations"/> is true.
     /// </summary>
     public IAssemblyScanCache? CustomCache { get; set; }
     
     /// <summary>
-    /// Gets or sets the maximum degree of parallelism for assembly scanning.
-    /// If not specified, defaults to the number of processor cores.
-    /// Setting this to 1 effectively disables parallel processing.
+    /// Gets or sets the maximum number of assemblies scanned at the same time when
+    /// <see cref="EnableParallelProcessing"/> is true. Null means the number of processors; 1 scans sequentially.
+    /// Values below 1 are rejected with an <see cref="ArgumentOutOfRangeException"/> when discovery runs.
     /// </summary>
     public int? MaxDegreeOfParallelism { get; set; }
-    
+
     /// <summary>
-    /// Gets or sets whether to enable detailed performance metrics collection.
-    /// When enabled, detailed timing and cache statistics will be collected and can be accessed
-    /// through the GetCacheStatistics method.
-    /// Default is false (to minimize overhead in production).
+    /// Gets or sets the lifetime of services whose <see cref="Attributes.ServiceRegistrationAttribute"/> or
+    /// <see cref="Attributes.OpenGenericRegistrationAttribute"/> was declared without a lifetime. Default is Scoped.
     /// </summary>
-    public bool EnablePerformanceMetrics { get; set; } = false;
-    
-    /// <summary>
-    /// Gets or sets whether to enable plugin registration.
-    /// When enabled, plugins can be registered and discovered.
-    /// Default is false.
-    /// </summary>
-    public bool EnablePlugins { get; set; } = false;
+    public ServiceLifetime DefaultLifetime { get; set; } = ServiceLifetime.Scoped;
 
     /// <summary>
     /// Gets or sets whether to use TryAdd pattern globally for all service registrations.
@@ -142,4 +189,17 @@ public class AutoServiceOptions
     /// Primarily used by the Fluent API.
     /// </summary>
     public List<Func<Type, bool>> TypeIncludeFilters { get; set; } = [];
+
+    /// <summary>
+    /// Set by the fluent configuration when one of its <c>When(...)</c> conditions is not satisfied: discovery then
+    /// registers nothing (attribute discovery and plugins alike).
+    /// </summary>
+    internal bool SkipDiscovery { get; set; }
+
+    /// <summary>
+    /// Whether an assembly's generated manifest (<see cref="SourceGeneration.GeneratedManifestRegistry"/>) replaces the
+    /// reflection scan. Always true outside tests; tests turn it off per run to compare both scans or to exercise the
+    /// scan cache, which a manifest bypasses.
+    /// </summary>
+    internal bool UseGeneratedManifests { get; set; } = true;
 }

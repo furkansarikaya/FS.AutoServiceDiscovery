@@ -31,8 +31,8 @@ public class CacheStatistics
     public int CachedAssembliesCount { get; set; }
     
     /// <summary>
-    /// Gets or sets the total number of cached service registrations across all assemblies.
-    /// This metric helps understand the cache's memory footprint.
+    /// Gets or sets the total number of cached candidate types (classes carrying a discovery attribute) across all
+    /// cached assemblies.
     /// </summary>
     public int TotalCachedServices { get; set; }
     
@@ -43,8 +43,7 @@ public class CacheStatistics
     public double HitRatio => TotalRequests == 0 ? 0 : (double)CacheHits / TotalRequests * 100;
     
     /// <summary>
-    /// Gets the average number of services per cached assembly.
-    /// This metric helps identify assemblies with unusual service counts.
+    /// Gets the average number of cached candidate types per cached assembly.
     /// </summary>
     public double AverageServicesPerAssembly => CachedAssembliesCount == 0 ? 0 : (double)TotalCachedServices / CachedAssembliesCount;
 }

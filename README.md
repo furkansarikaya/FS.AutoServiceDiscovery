@@ -1,394 +1,318 @@
 # FS.AutoServiceDiscovery.Extensions
 
-[![NuGet Version](https://img.shields.io/nuget/v/FS.AutoServiceDiscovery.Extensions.svg)](https://www.nuget.org/packages/FS.AutoServiceDiscovery.Extensions)
-[![NuGet Downloads](https://img.shields.io/nuget/dt/FS.AutoServiceDiscovery.Extensions.svg)](https://www.nuget.org/packages/FS.AutoServiceDiscovery.Extensions)
-[![GitHub License](https://img.shields.io/github/license/furkansarikaya/FS.AutoServiceDiscovery)](https://github.com/furkansarikaya/FS.AutoServiceDiscovery/blob/main/LICENSE)
-[![GitHub Stars](https://img.shields.io/github/stars/furkansarikaya/FS.AutoServiceDiscovery.svg)](https://github.com/furkansarikaya/FS.AutoServiceDiscovery/stargazers)
+**Put an attribute on the class, delete the registration line, and let the compiler flag the mistakes.**
 
-A powerful, convention-based automatic service discovery and registration library for .NET 10.0 applications. This library transforms manual dependency injection configuration into an intelligent, attribute-driven system that can discover, validate, and register services automatically while maintaining full control and flexibility.
+[![NuGet](https://img.shields.io/nuget/v/FS.AutoServiceDiscovery.Extensions.svg)](https://www.nuget.org/packages/FS.AutoServiceDiscovery.Extensions)
+[![Downloads](https://img.shields.io/nuget/dt/FS.AutoServiceDiscovery.Extensions.svg)](https://www.nuget.org/packages/FS.AutoServiceDiscovery.Extensions)
+[![Build](https://github.com/furkansarikaya/FS.AutoServiceDiscovery/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/furkansarikaya/FS.AutoServiceDiscovery/actions/workflows/build.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/furkansarikaya/FS.AutoServiceDiscovery/blob/main/LICENSE)
+[![.NET 11](https://img.shields.io/badge/.NET-11-512BD4.svg)](https://dotnet.microsoft.com/download/dotnet/11.0)
 
-## What's New in v10.0.2
+Every new service in a .NET app costs a line in `Program.cs`, and every forgotten line costs a runtime exception.
+FS.AutoServiceDiscovery.Extensions registers your services from attributes, checks them with a Roslyn analyzer while
+you build, and tells you exactly what it registered and why. It plugs into the standard `IServiceCollection`, so
+there is no new container to learn.
 
-### New Features
-- **Keyed Services** (.NET 8+) - Register multiple implementations of the same interface with unique keys
-- **TryAdd Pattern** - Prevent duplicate service registrations in modular applications
-- **Multiple Interface Registration** - Register a single implementation under multiple service types
-- **Open Generics** - Automatic registration for `IRepository<T>` -> `Repository<T>` patterns
-- **Decorator Pattern** - Wrap existing services with cross-cutting concerns (caching, logging, etc.)
-- **Scope Validation** - Detect captive dependency issues at startup
-
-### Production Readiness
-- **Structured Logging** - Full `ILogger` integration (no more `Console.WriteLine`)
-- **OpenTelemetry Metrics** - `System.Diagnostics.Metrics` with counters, histograms, and distributed tracing
-- **Security Hardening** - Assembly path validation, culture-safe parsing, thread-safe operations
-- **Deterministic Builds** - Reproducible builds with symbol packages (snupkg)
-
-## Quick Start
-
-Transform your service registration from manual configuration to intelligent automation:
+## Before and after
 
 ```csharp
-// 1. Mark your services with attributes
+// Before: one line per class, and the list never stops growing
+builder.Services.AddScoped<IOrderService, OrderService>();
+builder.Services.AddScoped<ICustomerService, CustomerService>();
+builder.Services.AddSingleton<IClock, SystemClock>();
+builder.Services.AddKeyedScoped<IPaymentGateway, StripeGateway>("stripe");
+```
+
+```csharp
+// After: the class says how it is registered
 [ServiceRegistration(ServiceLifetime.Scoped)]
-public class UserService : IUserService
-{
-    public async Task<User> GetUserAsync(int id)
-    {
-        return new User { Id = id, Name = "Sample User" };
-    }
-}
+public class OrderService : IOrderService { /* ... */ }
 
-// 2. Enable automatic discovery in Program.cs
-var builder = WebApplication.CreateBuilder(args);
+[ServiceRegistration(ServiceLifetime.Scoped, ServiceKey = "stripe")]
+public class StripeGateway : IPaymentGateway { /* ... */ }
 
-// Single line to automatically discover and register all services
+// Program.cs: one line, whatever the number of services
 builder.Services.AddAutoServices();
-
-var app = builder.Build();
 ```
 
-That's it! Your `IUserService` is now automatically discovered, registered, and ready for dependency injection.
+`AddAutoServices()` scans the assembly that calls it. `OrderService` is registered as `IOrderService` because the
+interface named `I{ClassName}` wins; otherwise a single non-framework interface, otherwise the class itself.
 
-## Core Features
+## Install
 
-### Convention-Based Discovery
-Automatically discover services using intelligent naming conventions and attributes:
+```bash
+dotnet add package FS.AutoServiceDiscovery.Extensions
+```
+
+Targets .NET 11. On .NET 10, use `--version "10.*"`.
+
+## Why this package
+
+| | |
+|---|---|
+| **One dependency** | `Microsoft.Extensions.Configuration.Binder`, nothing else. DI, logging and configuration abstractions come from the .NET 11 shared framework. No container, no OpenTelemetry package, no Roslyn at run time. |
+| **Compile-time manifest** | A source generator ships in the package and lists the attributed classes of your assembly, so discovery skips `GetTypes()` and attribute reflection. |
+| **Mistakes show up while you build** | Analyzers ASD001 to ASD006 flag registrations that could never work: a decorator that does not implement its target, a service type the class does not implement, and four more. |
+| **Every decision is explained** | `DiscoveryReport` lists each registration with the rule that picked its service type, and each skipped class with the reason. |
+| **Testable** | `VerifyAutoServices()` checks in a unit test that every registration can be constructed, without building a provider. |
+| **Observable** | `ActivitySource` and `Meter` named `FS.AutoServiceDiscovery`: plug them into OpenTelemetry with two calls. |
+| **Covers the real cases** | Keyed services, TryAdd, several service types per class, open generics, decorators, configuration conditions, profiles, naming conventions, plugins, scope validation. |
+
+On the manifest: in a local measurement (cold process, first discovery of one assembly with 5,000 plain and 100
+attributed classes) discovery took about 16 ms with the manifest and about 23.5 ms with reflection. Treat it as an
+indication, not a promise; the gap grows with the number of types in the assembly. Measure your own app with the
+`discover` span or `DiscoveryReport.Duration`.
+
+## Feature tour
+
+Each feature below is the smallest working example. The linked page has the details.
+
+### Lifetimes and the generic attribute
 
 ```csharp
-[ServiceRegistration(ServiceLifetime.Scoped)]
-public class ProductService : IProductService { }
-
 [ServiceRegistration(ServiceLifetime.Singleton)]
-public class CacheService : ICacheService { }
+public class SystemClock : IClock { /* ... */ }
+
+[ServiceRegistration]                                   // no lifetime: AutoServiceOptions.DefaultLifetime (Scoped)
+public class Mailer : IMailer { /* ... */ }
+
+[ServiceRegistration<IAuditLog>(ServiceLifetime.Singleton)]   // service type as a type argument
+public class AuditLog : IAuditLog { /* ... */ }
 ```
 
-### Keyed Services (.NET 8+)
-Register multiple implementations of the same interface, resolved by key:
+[Service registration](https://github.com/furkansarikaya/FS.AutoServiceDiscovery/blob/main/docs/ServiceRegistration.md)
+
+### Keyed services, TryAdd, several service types
 
 ```csharp
-[ServiceRegistration(ServiceLifetime.Scoped, ServiceKey = "smtp")]
-public class SmtpEmailService : IEmailService { }
+[ServiceRegistration(ServiceLifetime.Scoped, ServiceKey = "stripe")]
+public class StripeGateway : IPaymentGateway { /* ... */ }
 
-[ServiceRegistration(ServiceLifetime.Scoped, ServiceKey = "sendgrid")]
-public class SendGridEmailService : IEmailService { }
+[ServiceRegistration(ServiceLifetime.Singleton, UseTryAdd = true)]      // a default the app can override
+public class InMemoryCache : ICache { /* ... */ }
 
-// Resolve by key:
-public class NotificationService([FromKeyedServices("smtp")] IEmailService emailService) { }
+[ServiceRegistration(ServiceLifetime.Scoped, ServiceTypes = [typeof(IReader), typeof(IWriter)])]
+public class Store : IReader, IWriter { /* ... */ }                      // one instance behind both
 ```
 
-### TryAdd Pattern
-Prevent duplicate registrations in modular applications:
+[Keyed services](https://github.com/furkansarikaya/FS.AutoServiceDiscovery/blob/main/docs/KeyedServices.md) ·
+[TryAdd](https://github.com/furkansarikaya/FS.AutoServiceDiscovery/blob/main/docs/TryAddPattern.md) ·
+[Several service types](https://github.com/furkansarikaya/FS.AutoServiceDiscovery/blob/main/docs/MultipleInterfaceRegistration.md)
 
-```csharp
-// Only registers if IUserService is not already registered
-[ServiceRegistration(ServiceLifetime.Scoped, UseTryAdd = true)]
-public class DefaultUserService : IUserService { }
-
-// Or enable globally:
-builder.Services.AddAutoServices(options =>
-{
-    options.UseTryAddByDefault = true;
-});
-```
-
-### Multiple Interface Registration
-Register a single implementation under multiple service types:
-
-```csharp
-[ServiceRegistration(ServiceLifetime.Scoped,
-    ServiceTypes = new[] { typeof(IUserService), typeof(IProfileService) })]
-public class UserService : IUserService, IProfileService { }
-```
-
-### Open Generics
-Automatic registration for generic service patterns:
+### Open generics and decorators
 
 ```csharp
 [OpenGenericRegistration(ServiceLifetime.Scoped)]
-public class Repository<T> : IRepository<T> where T : class { }
+public class Repository<T> : IRepository<T> { /* ... */ }               // IRepository<> -> Repository<>
 
-// Now IRepository<User>, IRepository<Order>, etc. all resolve automatically
-```
-
-### Decorator Pattern
-Wrap existing services with cross-cutting concerns:
-
-```csharp
-[DecoratorService(typeof(IUserService))]
-public class CachingUserService : IUserService
+[DecoratorService<IOrderService>(Order = 1)]
+public class LoggingOrderService(IOrderService inner) : IOrderService   // wraps the registered IOrderService
 {
-    private readonly IUserService _inner;
-    public CachingUserService(IUserService inner) => _inner = inner;
-
-    public async Task<User> GetUserAsync(int id)
-    {
-        // Add caching logic around the inner service
-        return await _inner.GetUserAsync(id);
-    }
+    public Order? Find(int id) => inner.Find(id);
 }
 ```
 
-### Scope Validation
-Detect captive dependency issues at startup:
+[Open generics](https://github.com/furkansarikaya/FS.AutoServiceDiscovery/blob/main/docs/OpenGenerics.md) ·
+[Decorators](https://github.com/furkansarikaya/FS.AutoServiceDiscovery/blob/main/docs/DecoratorPattern.md)
+
+### Conditions and profiles
+
+Register a class only when configuration, the environment or your own rule says so.
+
+```csharp
+[ServiceRegistration(ServiceLifetime.Singleton)]
+[ConditionalService("Cache:Provider", "Redis")]
+public class RedisCache : ICache { /* ... */ }
+
+public class BetaEnabled : IServiceCondition
+{
+    public bool Evaluate(IConditionalContext context) =>
+        context.Environment.IsStaging() && context.FeatureEnabled("Beta");
+}
+
+[ServiceRegistration(ServiceLifetime.Scoped)]
+[ConditionalService<BetaEnabled>]
+public class BetaDashboard : IBetaDashboard { /* ... */ }
+
+[ServiceRegistration(ServiceLifetime.Scoped, Profile = "Development")]
+public class ConsoleEmailSender : IEmailSender { /* ... */ }
+
+[ServiceRegistration(ServiceLifetime.Singleton, IgnoreInTests = true)]
+public class ExternalApiClient : IExternalApiClient { /* ... */ }
+```
 
 ```csharp
 builder.Services.AddAutoServices(options =>
 {
-    options.EnableScopeValidation = true;
-    options.ThrowOnScopeViolation = true; // Throw on Singleton -> Scoped dependencies
+    options.Configuration = builder.Configuration;   // read by [ConditionalService]
+    options.Profile = builder.Environment.EnvironmentName;
 });
 ```
 
-### Environment-Aware Registration
-Register different implementations based on environment:
+[Conditional registration](https://github.com/furkansarikaya/FS.AutoServiceDiscovery/blob/main/docs/ConditionalRegistration.md)
+
+### Naming conventions and plugins
+
+Teach discovery your own conventions with `INamingConvention`, or register classes without attributes with an
+`IServiceDiscoveryPlugin`. Plugin results go through the same filters, decorators and scope validation as attributed
+classes.
+
+[Naming conventions](https://github.com/furkansarikaya/FS.AutoServiceDiscovery/blob/main/docs/NamingConventions.md) ·
+[Plugins](https://github.com/furkansarikaya/FS.AutoServiceDiscovery/blob/main/docs/PluginDevelopment.md)
+
+### Scope validation
+
+Catch a singleton that captures a scoped service while the app starts, not under load.
 
 ```csharp
-[ServiceRegistration(ServiceLifetime.Scoped, Profile = "Development")]
-public class MockEmailService : IEmailService { }
-
-[ServiceRegistration(ServiceLifetime.Scoped, Profile = "Production")]
-public class SmtpEmailService : IEmailService { }
+builder.Services.AddAutoServices(options =>
+{
+    options.EnableScopeValidation = true;   // singleton -> scoped is a violation, singleton -> transient a warning
+    options.ThrowOnScopeViolation = true;
+});
 ```
 
-### Expression-Based Conditional Registration
-Use powerful, type-safe conditional logic:
+[Scope validation](https://github.com/furkansarikaya/FS.AutoServiceDiscovery/blob/main/docs/ScopeValidation.md)
 
-```csharp
-[ConditionalService(ctx =>
-    ctx.Environment.IsProduction() &&
-    ctx.FeatureEnabled("AdvancedLogging") &&
-    !ctx.Configuration.GetValue<bool>("MaintenanceMode"))]
-[ServiceRegistration(ServiceLifetime.Scoped)]
-public class AdvancedLoggingService : ILoggingService { }
-```
+## Fluent configuration
 
-### Fluent Configuration API
-Build complex configurations with readable, chainable syntax:
+When options are not enough, the fluent builder reads like a sentence:
 
 ```csharp
 builder.Services.ConfigureAutoServices()
-    .FromCurrentDomain(assembly => !assembly.FullName.StartsWith("System"))
-    .WithProfile(ctx => ctx.Environment.IsDevelopment() ? "Dev" : "Prod")
-    .When(ctx => ctx.FeatureEnabled("AutoDiscovery"))
-    .ExcludeNamespaces("MyApp.Internal.*", "MyApp.Testing.*")
-    .WithTryAdd()
+    .FromAssemblies(typeof(Program).Assembly)
+    .WithProfile(ctx => ctx.Environment ?? "Production")
+    .WithConfiguration(builder.Configuration)
+    .When("Features:AutoDiscovery", "true")          // nothing is discovered unless this holds
+    .ExcludeNamespaces("MyApp.Internal.*")
+    .WithNamingConvention<SuffixConvention>()
+    .WithPlugin<LegacyServicesPlugin>()
     .WithScopeValidation(throwOnViolation: true)
-    .WithPerformanceOptimizations()
     .Apply();
 ```
 
-### High-Performance Discovery
-Optimized for production with advanced caching and parallel processing:
+Every entry point, fluent or not, runs the same discovery pipeline, so they register the same services.
+[Fluent configuration](https://github.com/furkansarikaya/FS.AutoServiceDiscovery/blob/main/docs/FluentConfiguration.md)
+
+## See what happened
+
+### Discovery report
 
 ```csharp
-builder.Services.AddAutoServicesWithPerformanceOptimizations(options =>
-{
-    options.EnableParallelProcessing = true;
-    options.EnablePerformanceMetrics = true;
-    options.MaxDegreeOfParallelism = 4;
-});
+builder.Services.AddAutoServices(options =>
+    options.OnDiscoveryCompleted = report => Console.WriteLine(report.GenerateTextReport()));
 ```
 
-### Observability & Metrics
+```text
+=== Discovery Report ===
+Operation: Register
+Duration: 10.6ms
+Assemblies scanned: 1
+  MyApp (cache: Generated, 2.1ms)
+Services: 10
+  IOrderService -> OrderService (Scoped, rule: InterfaceNameConvention)
+  IPaymentGateway -> StripeGateway (Scoped, key: stripe, rule: SingleInterface)
+  IAuditLog -> AuditLog (Singleton, rule: Explicit)
+  IRepository`1 -> Repository`1 (Scoped, rule: InterfaceNameConvention)
+  ...
+Decorators: 1
+  LoggingOrderService decorates IOrderService (order 1)
+Skipped: 3
+  RedisCache: condition_failed
+  BetaDashboard: condition_failed
+  ConsoleEmailSender: profile_mismatch
+```
 
-Built-in OpenTelemetry-compatible metrics via `System.Diagnostics.Metrics`:
+`cache: Generated` means the assembly was read from its compile-time manifest. When a class is missing, the
+skip reason tells you why.
+[Discovery report](https://github.com/furkansarikaya/FS.AutoServiceDiscovery/blob/main/docs/DiscoveryReport.md)
+
+### Verify the container in a unit test
 
 ```csharp
-// Metrics are emitted automatically. Subscribe with any OpenTelemetry-compatible collector:
+var services = new ServiceCollection();
+services.AddAutoServices(typeof(Program).Assembly);
+
+services.VerifyAutoServices(o => o.AssumeAvailable.Add(typeof(ILogger<>)))
+        .ThrowIfInvalid();   // fails with the consumer, the parameter and the missing service
+```
+
+Keyed services, open generics, `IEnumerable<T>`, optional parameters and scope rules are all checked.
+[Verification](https://github.com/furkansarikaya/FS.AutoServiceDiscovery/blob/main/docs/Verification.md)
+
+### Telemetry
+
+Spans (`discover`, `scan {Assembly}`, `plugin {Plugin}`) and metrics such as
+`fs.auto_service_discovery.discovery.duration` and `fs.auto_service_discovery.services.registered`, in seconds and
+with bounded tag cardinality. No OpenTelemetry package is required by the library; subscribe from your app:
+
+```csharp
 builder.Services.AddOpenTelemetry()
-    .WithMetrics(metrics => metrics.AddMeter("FS.AutoServiceDiscovery"))
-    .WithTracing(tracing => tracing.AddSource("FS.AutoServiceDiscovery"));
+    .WithTracing(t => t.AddSource(AutoServiceDiscoveryTelemetry.ActivitySourceName))
+    .WithMetrics(m => m.AddMeter(AutoServiceDiscoveryTelemetry.MeterName));
 ```
 
-**Available Metrics:**
+Logs use source-generated `[LoggerMessage]` methods with stable event ids, and every duration comes from an
+injectable `TimeProvider`.
+[Telemetry](https://github.com/furkansarikaya/FS.AutoServiceDiscovery/blob/main/docs/Telemetry.md)
 
-| Metric | Type | Description |
-|--------|------|-------------|
-| `autoservice.discovery.duration` | Histogram | Total discovery time (ms) |
-| `autoservice.assembly.scan.duration` | Histogram | Per-assembly scan time (ms) |
-| `autoservice.services.registered` | Counter | Services registered (by lifetime) |
-| `autoservice.services.skipped` | Counter | Services skipped (by reason) |
-| `autoservice.cache.hits` / `.misses` | Counter | Assembly scan cache performance |
-| `autoservice.decorators.applied` | Counter | Decorator registrations |
-| `autoservice.scope.violations` | Counter | Scope validation errors |
-| `autoservice.tryadd.prevented` | Counter | Duplicate registrations prevented |
-| `autoservice.keyed.registrations` | Counter | Keyed service registrations |
-| `autoservice.opengeneric.registrations` | Counter | Open generic registrations |
+## Compile-time manifest and analyzers
 
-All logging uses `ILogger` - structured, filterable, and production-safe. No `Console.WriteLine` anywhere.
+Reference the package and both are on. Nothing to configure.
 
-## Architecture Overview
-
-```mermaid
-graph TB
-    A[Service Classes] --> B[Assembly Scanner]
-    B --> C[Attribute Processor]
-    C --> D[Naming Convention Resolver]
-    D --> E[Conditional Evaluator]
-    E --> F[Plugin Coordinator]
-    F --> G[Performance Cache]
-    G --> H[Service Registration]
-    H --> I[Scope Validator]
-
-    J[Configuration] --> E
-    K[Environment Context] --> E
-    L[Feature Flags] --> E
-    M[Custom Plugins] --> F
-    N[Decorator Registry] --> H
-    O[ILogger] -.-> B & C & F & H
-    P[Metrics & Tracing] -.-> B & G & H & I
-
-    style A fill:#e1f5fe
-    style H fill:#c8e6c9
-    style G fill:#fff3e0
-    style F fill:#f3e5f5
-    style I fill:#ffcdd2
-    style O fill:#fff9c4
-    style P fill:#fff9c4
+```csharp
+[ServiceRegistration<IOrderService>(ServiceLifetime.Scoped)]
+public class InvoiceService { }
+// warning ASD002: 'InvoiceService' does not implement its explicit service type 'IOrderService';
+//                 discovery skips the class
 ```
 
-The library follows a sophisticated pipeline architecture where each component has a specific responsibility:
+| Id | Reports |
+|---|---|
+| ASD001 | Decorator does not implement the type it decorates |
+| ASD002 | Explicit service type not implemented by the class |
+| ASD003 | Plain and generic form of the same attribute on one class |
+| ASD004 | `[ServiceRegistration]` on a generic type definition (use `[OpenGenericRegistration]`) |
+| ASD005 | Unusable `[ConditionalService(typeof(X))]` condition type |
+| ASD006 | Discovery attribute on an abstract or static class |
 
-- **Assembly Scanner**: Efficiently discovers service candidates using reflection
-- **Attribute Processor**: Interprets registration attributes and metadata
-- **Naming Convention Resolver**: Applies intelligent interface-to-implementation mapping
-- **Conditional Evaluator**: Processes environment and configuration-based conditions
-- **Plugin Coordinator**: Manages extensible discovery strategies
-- **Performance Cache**: Optimizes repeated discovery operations
-- **Service Registration**: Final registration with dependency injection container (keyed, TryAdd, decorators)
-- **Scope Validator**: Validates service lifetimes to prevent captive dependency issues
+The rules are warnings and only fire where discovery would skip the class at run time anyway. With
+`TreatWarningsAsErrors` they stop the build; fix the attribute or lower the rule in `.editorconfig`
+(`dotnet_diagnostic.ASD006.severity = suggestion`). To turn off the manifest, set
+`<AutoServiceDiscoveryGenerateManifest>false</AutoServiceDiscoveryGenerateManifest>`; discovery then falls back to
+reflection.
+[Source generation and analyzers](https://github.com/furkansarikaya/FS.AutoServiceDiscovery/blob/main/docs/SourceGeneration.md)
+
+## Limits
+
+- **Not trim or AOT safe.** Interfaces, constructors and decorators are still resolved by reflection, with or without
+  the manifest. Entry points carry `[RequiresUnreferencedCode]`.
+- **Discovery runs at registration time**, inside `AddAutoServices()`, before the host starts. Telemetry listeners
+  created later miss the startup discovery; the [Telemetry](https://github.com/furkansarikaya/FS.AutoServiceDiscovery/blob/main/docs/Telemetry.md)
+  page shows how to capture it.
+
+## Requirements and versions
+
+The package major version follows the .NET version it targets.
+
+| FS.AutoServiceDiscovery.Extensions | Target framework |
+|---|---|
+| 11.x | `net11.0` |
+| 10.x | `net10.0` |
+
+Coming from 10.x? 11.0 has breaking changes; the
+[upgrade guide](https://github.com/furkansarikaya/FS.AutoServiceDiscovery/blob/main/docs/migration/upgrading.md)
+walks through each one, and the [changelog](https://github.com/furkansarikaya/FS.AutoServiceDiscovery/blob/main/CHANGELOG.md)
+lists every change.
 
 ## Documentation
 
-### Core Concepts
-- **[Getting Started Guide](docs/GettingStarted.md)** - Step-by-step introduction
-- **[Service Registration](docs/ServiceRegistration.md)** - Attribute-based service marking
-- **[Naming Conventions](docs/NamingConventions.md)** - Interface resolution strategies
-- **[Conditional Registration](docs/ConditionalRegistration.md)** - Environment and configuration-based logic
+Start at the [documentation index](https://github.com/furkansarikaya/FS.AutoServiceDiscovery/blob/main/docs/README.md),
+or jump to [Getting started](https://github.com/furkansarikaya/FS.AutoServiceDiscovery/blob/main/docs/GettingStarted.md)
+and [Troubleshooting](https://github.com/furkansarikaya/FS.AutoServiceDiscovery/blob/main/docs/Troubleshooting.md).
 
-### New in v10.0.2
-- **[Keyed Services](docs/KeyedServices.md)** - Multiple implementations with unique keys
-- **[TryAdd Pattern](docs/TryAddPattern.md)** - Duplicate registration prevention
-- **[Multiple Interface Registration](docs/MultipleInterfaceRegistration.md)** - Single implementation, multiple types
-- **[Open Generics](docs/OpenGenerics.md)** - Generic service pattern registration
-- **[Decorator Pattern](docs/DecoratorPattern.md)** - Service wrapping for cross-cutting concerns
-- **[Scope Validation](docs/ScopeValidation.md)** - Captive dependency detection
+## Contributing, security, license
 
-### Advanced Features
-- **[Fluent Configuration](docs/FluentConfiguration.md)** - Advanced configuration patterns
-- **[Plugin Architecture](docs/PluginArchitecture.md)** - Extensible discovery mechanisms
-- **[Performance Optimization](docs/PerformanceOptimization.md)** - Caching and parallel processing
-- **[Expression-Based Conditions](docs/ExpressionBasedConditions.md)** - Type-safe conditional logic
-
-### Architecture & Extensibility
-- **[System Architecture](docs/SystemArchitecture.md)** - Detailed architectural overview
-- **[Custom Naming Conventions](docs/CustomNamingConventions.md)** - Building custom resolution logic
-- **[Plugin Development](docs/PluginDevelopment.md)** - Creating discovery extensions
-- **[Performance Monitoring](docs/PerformanceMonitoring.md)** - Metrics and optimization
-
-## Installation
-
-```bash
-dotnet add package FS.AutoServiceDiscovery.Extensions --version 10.0.2
-```
-
-**Requirements:**
-- .NET 10.0 or later
-- Microsoft.Extensions.DependencyInjection 10.0.0+
-
-## Configuration Options
-
-### Basic Configuration
-```csharp
-builder.Services.AddAutoServices(options =>
-{
-    options.Profile = builder.Environment.EnvironmentName;
-    options.Configuration = builder.Configuration;
-    options.EnableLogging = true;
-    options.IsTestEnvironment = false;
-    options.UseTryAddByDefault = true;
-    options.EnableScopeValidation = true;
-});
-```
-
-### Advanced Performance Configuration
-```csharp
-builder.Services.AddAutoServicesWithPerformanceOptimizations(options =>
-{
-    options.EnableParallelProcessing = true;
-    options.MaxDegreeOfParallelism = Environment.ProcessorCount;
-    options.EnablePerformanceMetrics = true;
-    options.EnableLogging = false;
-});
-```
-
-### Fluent Configuration
-```csharp
-builder.Services.ConfigureAutoServices()
-    .FromAssemblies(Assembly.GetExecutingAssembly())
-    .WithProfile("Production")
-    .When(ctx => ctx.FeatureEnabled("AutoDiscovery"))
-    .ExcludeTypes(type => type.Name.EndsWith("Test"))
-    .WithDefaultLifetime(ServiceLifetime.Scoped)
-    .WithTryAdd()
-    .WithScopeValidation(throwOnViolation: true)
-    .WithPerformanceOptimizations()
-    .Apply();
-```
-
-## Performance Characteristics
-
-| Feature | Impact | Best Use Case |
-|---------|---------|---------------|
-| Basic Discovery | ~10-50ms | Small to medium applications |
-| Cached Discovery | ~1-5ms | Repeated discovery operations |
-| Parallel Processing | 2-4x faster | Large applications (100+ services) |
-| Plugin System | Variable | Complex discovery requirements |
-| Keyed Services | Minimal overhead | Strategy pattern, multi-tenant |
-| Open Generics | Minimal overhead | Repository patterns |
-| Scope Validation | ~1-10ms | Development/CI builds |
-
-## API Reference
-
-### Attributes
-| Attribute | Description |
-|-----------|-------------|
-| `ServiceRegistrationAttribute` | Marks a class for automatic DI registration |
-| `OpenGenericRegistrationAttribute` | Marks an open generic for automatic registration |
-| `DecoratorServiceAttribute` | Marks a class as a decorator for an existing service |
-| `ConditionalServiceAttribute` | Adds conditional logic for registration |
-
-### Key Properties (ServiceRegistrationAttribute)
-| Property | Type | Description |
-|----------|------|-------------|
-| `Lifetime` | `ServiceLifetime` | Service lifetime (Singleton, Scoped, Transient) |
-| `ServiceKey` | `object?` | Key for keyed service registration |
-| `UseTryAdd` | `bool` | Use TryAdd to prevent duplicates |
-| `ServiceTypes` | `Type[]?` | Register under multiple service types |
-| `ServiceType` | `Type?` | Explicit service type override |
-| `Profile` | `string?` | Profile-based conditional registration |
-| `Order` | `int` | Registration order priority |
-
-## Contributing
-
-We welcome contributions! This project is open source and benefits from community involvement:
-
-1. Fork the repository
-2. Create a feature branch (`git checkout -b feature/amazing-feature`)
-3. Commit your changes (`git commit -m 'Add amazing feature'`)
-4. Push to the branch (`git push origin feature/amazing-feature`)
-5. Open a Pull Request
-
-**Development Guidelines:**
-- Follow existing code patterns and conventions
-- Add comprehensive tests for new features
-- Update documentation for any public API changes
-- Ensure backward compatibility when possible
-
-## License
-
-This project is licensed under the MIT License. See the [LICENSE](LICENSE) file for details.
-
-**Made with ❤️ by [Furkan Sarikaya](https://github.com/furkansarikaya)**
-
-For detailed documentation, advanced usage patterns, and architectural insights, explore the comprehensive guides in our [documentation directory](docs/)
+Issues and pull requests are welcome: read [CONTRIBUTING.md](https://github.com/furkansarikaya/FS.AutoServiceDiscovery/blob/main/CONTRIBUTING.md) first.
+Report vulnerabilities as described in [SECURITY.md](https://github.com/furkansarikaya/FS.AutoServiceDiscovery/blob/main/SECURITY.md).
+Licensed under [MIT](https://github.com/furkansarikaya/FS.AutoServiceDiscovery/blob/main/LICENSE).

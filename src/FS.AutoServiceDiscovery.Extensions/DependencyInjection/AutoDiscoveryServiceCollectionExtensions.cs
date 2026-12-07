@@ -84,18 +84,7 @@ public static class AutoDiscoveryServiceCollectionExtensions
     private static void RegisterCachingServices(IServiceCollection services, AutoDiscoveryInfrastructureOptions options)
     {
         // Register the default cache implementation with factory pattern for dependency injection
-        services.TryAddSingleton<IAssemblyScanCache>(serviceProvider =>
-        {
-            var cache = new MemoryAssemblyScanCache();
-            
-            // In future versions, we could inject additional services here:
-            // var logger = serviceProvider.GetService<ILogger<MemoryAssemblyScanCache>>();
-            // var metricsCollector = serviceProvider.GetService<IPerformanceMetricsCollector>();
-            // cache.SetLogger(logger);
-            // cache.SetMetricsCollector(metricsCollector);
-            
-            return cache;
-        });
+        services.TryAddSingleton<IAssemblyScanCache, MemoryAssemblyScanCache>();
 
         // Register cache statistics as a transient service for easy access by monitoring components
         services.TryAddTransient<CacheStatistics>(serviceProvider =>
@@ -103,22 +92,6 @@ public static class AutoDiscoveryServiceCollectionExtensions
             var cache = serviceProvider.GetRequiredService<IAssemblyScanCache>();
             return cache.GetStatistics();
         });
-
-        // Register cache configuration if provided
-        if (options.CacheConfiguration != null)
-        {
-            services.TryAddSingleton(options.CacheConfiguration);
-        }
-        else
-        {
-            // Provide default cache configuration based on environment
-            services.TryAddSingleton<CacheConfiguration>(serviceProvider =>
-            {
-                // In a real implementation, we might determine this based on environment variables
-                // or other configuration sources
-                return CacheConfiguration.ForProduction();
-            });
-        }
     }
 
     /// <summary>
@@ -130,9 +103,6 @@ public static class AutoDiscoveryServiceCollectionExtensions
     /// </summary>
     private static void RegisterPerformanceMonitoring(IServiceCollection services, AutoDiscoveryInfrastructureOptions options)
     {
-        // Register the optimized type scanner as a core component
-        services.TryAddTransient<OptimizedTypeScanner>();
-
         // Conditional registration of performance metrics collector
         if (options.EnablePerformanceMetrics)
         {
@@ -176,8 +146,9 @@ public static class AutoDiscoveryServiceCollectionExtensions
             services.AddTransient<INamingConvention>(serviceProvider => conventionInstance);
         }
 
-        // Register the convention resolver that coordinates all naming conventions
-        services.TryAddTransient<INamingConventionResolver, NamingConventionResolver>();
+        // The resolver caches resolutions and counts attempts, so it is one shared instance. It captures the
+        // (transient) conventions once, when it is first resolved.
+        services.TryAddSingleton<INamingConventionResolver, NamingConventionResolver>();
     }
 
     /// <summary>
@@ -211,11 +182,12 @@ public static class AutoDiscoveryServiceCollectionExtensions
     /// </summary>
     private static void RegisterCoordinationServices(IServiceCollection services, AutoDiscoveryInfrastructureOptions options)
     {
-        // Register the plugin coordinator that manages plugin execution lifecycle
-        services.TryAddTransient<IPluginCoordinator, PluginCoordinator>();
+        // The coordinator keeps the registered plugins and its statistics: one shared instance, so a plugin
+        // registered on it is visible everywhere. Plugins from the container are resolved once, at that point.
+        services.TryAddSingleton<IPluginCoordinator, PluginCoordinator>();
 
-        // Register a factory service for creating optimized discovery processes
-        services.TryAddTransient<IOptimizedDiscoveryService, OptimizedDiscoveryService>();
+        // Depends on the coordinator and the resolver (both singletons), keeps no state of its own
+        services.TryAddSingleton<IOptimizedDiscoveryService, OptimizedDiscoveryService>();
     }
 
     /// <summary>
@@ -262,18 +234,6 @@ public static class AutoDiscoveryServiceCollectionExtensions
         }
 
         services.AddSingleton<IAssemblyScanCache, TCache>();
-        return services;
-    }
-
-    /// <summary>
-    /// Configures the auto-discovery system to use a specific cache configuration.
-    /// 
-    /// This method provides a fluent way to customize cache behavior without needing to
-    /// replace the entire cache implementation.
-    /// </summary>
-    public static IServiceCollection UseCacheConfiguration(this IServiceCollection services, CacheConfiguration configuration)
-    {
-        services.AddSingleton(configuration);
         return services;
     }
 

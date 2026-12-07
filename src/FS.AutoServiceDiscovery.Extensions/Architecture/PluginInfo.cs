@@ -6,7 +6,7 @@ namespace FS.AutoServiceDiscovery.Extensions.Architecture;
 /// This class serves as a "business card" for plugins - it provides essential information about
 /// each plugin without exposing the plugin's internal implementation details. This information
 /// is particularly valuable for system administrators and developers who need to understand
-/// what plugins are active and how they're configured.
+/// what plugins are registered and how they're configured.
 /// </summary>
 public class PluginInfo
 {
@@ -30,31 +30,20 @@ public class PluginInfo
     public string TypeName { get; set; } = string.Empty;
 
     /// <summary>
-    /// Gets or sets whether the plugin is currently active and available for execution.
-    /// Inactive plugins are registered but temporarily disabled.
+    /// Gets or sets the time (UTC) when this plugin was registered with the coordinator, read from the coordinator's
+    /// <see cref="TimeProvider"/>.
     /// </summary>
-    public bool IsActive { get; set; } = true;
+    public DateTime RegistrationTime { get; set; }
 
     /// <summary>
-    /// Gets or sets the time when this plugin was registered with the coordinator.
-    /// </summary>
-    public DateTime RegistrationTime { get; set; } = DateTime.UtcNow;
-
-    /// <summary>
-    /// Gets or sets additional configuration or metadata associated with the plugin.
-    /// This can include custom settings, feature flags, or other plugin-specific information.
-    /// </summary>
-    public Dictionary<string, object> Metadata { get; set; } = new();
-
-    /// <summary>
-    /// Gets or sets the last time this plugin was successfully executed.
-    /// This information helps track plugin usage patterns.
+    /// Gets or sets the time (UTC) when the coordinator last ran this plugin successfully, read from the coordinator's
+    /// <see cref="TimeProvider"/>; <c>null</c> until then. A failed or invalid run does not update it.
     /// </summary>
     public DateTime? LastExecutionTime { get; set; }
 
     /// <summary>
-    /// Gets or sets the version information for the plugin, if available.
-    /// This helps with compatibility tracking and debugging.
+    /// Gets or sets the version of the assembly that contains the plugin type: its informational version, else its
+    /// assembly version; <c>null</c> when neither is available.
     /// </summary>
     public string? Version { get; set; }
 }

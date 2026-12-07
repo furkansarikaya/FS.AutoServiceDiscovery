@@ -1,8 +1,10 @@
+using System.Diagnostics.Metrics;
 using System.Reflection;
 using FS.AutoServiceDiscovery.Extensions.Architecture;
 using FS.AutoServiceDiscovery.Extensions.Architecture.Conventions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace FS.AutoServiceDiscovery.Extensions.Configuration.FluentConfiguration;
 
@@ -82,13 +84,12 @@ public interface IFluentAutoServiceConfiguration
     IFluentAutoServiceConfiguration WithProfile(Func<ConfigurationContext, string> profileResolver);
 
     /// <summary>
-    /// Adds a conditional constraint that must be satisfied for discovery to proceed.
-    /// This method enables complex conditional logic for service registration based on
-    /// runtime conditions, configuration values, or other dynamic factors.
+    /// Adds a condition that must be satisfied for discovery to proceed. Conditions are combined with AND and
+    /// evaluated once, when the options are built, against the final <see cref="Context"/>; if any is false,
+    /// nothing is registered.
     /// </summary>
     /// <param name="condition">
-    /// A predicate function that receives the configuration context and returns true
-    /// if the condition is satisfied. If false, affected services will be excluded.
+    /// A predicate that receives the configuration context and returns true if discovery should proceed.
     /// </param>
     /// <returns>The configuration instance for method chaining.</returns>
     IFluentAutoServiceConfiguration When(Func<ConfigurationContext, bool> condition);
@@ -132,7 +133,9 @@ public interface IFluentAutoServiceConfiguration
     /// </summary>
     /// <param name="namespaces">
     /// The namespaces to exclude. Types in these namespaces will not be registered.
-    /// Supports both exact matches and wildcard patterns (e.g., "MyApp.Internal.*").
+    /// Matching is case-insensitive. A name matches exactly that namespace; a trailing <c>*</c> (<c>"MyApp.Internal*"</c>
+    /// or <c>"MyApp.Internal.*"</c>) also matches its child namespaces (<c>MyApp.Internal.Jobs</c>) but not
+    /// <c>MyApp.InternalTools</c>. Null and blank entries are ignored.
     /// </param>
     /// <returns>The configuration instance for method chaining.</returns>
     IFluentAutoServiceConfiguration ExcludeNamespaces(params string[] namespaces);
@@ -161,16 +164,15 @@ public interface IFluentAutoServiceConfiguration
     IFluentAutoServiceConfiguration WithNamingConvention(INamingConvention convention);
 
     /// <summary>
-    /// Adds a custom naming convention using a type that will be instantiated via dependency injection.
-    /// This allows naming conventions to have their own dependencies injected during construction.
+    /// Adds a custom naming convention of the given type, created with its public parameterless constructor.
     /// </summary>
     /// <typeparam name="TNamingConvention">
     /// The type of naming convention to add. Must implement INamingConvention and have
-    /// a constructor that can be satisfied by the dependency injection container.
+    /// a public parameterless constructor.
     /// </typeparam>
     /// <returns>The configuration instance for method chaining.</returns>
     IFluentAutoServiceConfiguration WithNamingConvention<TNamingConvention>()
-        where TNamingConvention : class, INamingConvention;
+        where TNamingConvention : class, INamingConvention, new();
 
     /// <summary>
     /// Adds a service discovery plugin to extend the discovery process with custom logic.
@@ -185,16 +187,15 @@ public interface IFluentAutoServiceConfiguration
     IFluentAutoServiceConfiguration WithPlugin(IServiceDiscoveryPlugin plugin);
 
     /// <summary>
-    /// Adds a service discovery plugin using a type that will be instantiated via dependency injection.
-    /// This allows plugins to have their own dependencies injected during construction.
+    /// Adds a service discovery plugin of the given type, created with its public parameterless constructor.
     /// </summary>
     /// <typeparam name="TPlugin">
     /// The type of plugin to add. Must implement IServiceDiscoveryPlugin and have
-    /// a constructor that can be satisfied by the dependency injection container.
+    /// a public parameterless constructor.
     /// </typeparam>
     /// <returns>The configuration instance for method chaining.</returns>
     IFluentAutoServiceConfiguration WithPlugin<TPlugin>()
-        where TPlugin : class, IServiceDiscoveryPlugin;
+        where TPlugin : class, IServiceDiscoveryPlugin, new();
 
     /// <summary>
     /// Enables or disables performance optimizations such as caching and parallel processing.
@@ -220,6 +221,34 @@ public interface IFluentAutoServiceConfiguration
     IFluentAutoServiceConfiguration WithLogging(bool enabled = true);
 
     /// <summary>
+    /// Sets the logger factory discovery logs to (<see cref="AutoServiceOptions.LoggerFactory"/>).
+    /// </summary>
+    /// <param name="loggerFactory">The logger factory to use.</param>
+    /// <returns>The configuration instance for method chaining.</returns>
+    IFluentAutoServiceConfiguration WithLoggerFactory(ILoggerFactory loggerFactory);
+
+    /// <summary>
+    /// Sets the clock discovery measures durations with (<see cref="AutoServiceOptions.TimeProvider"/>).
+    /// </summary>
+    /// <param name="timeProvider">The time provider to use.</param>
+    /// <returns>The configuration instance for method chaining.</returns>
+    IFluentAutoServiceConfiguration WithTimeProvider(TimeProvider timeProvider);
+
+    /// <summary>
+    /// Sets the meter factory discovery creates its meter with (<see cref="AutoServiceOptions.MeterFactory"/>).
+    /// </summary>
+    /// <param name="meterFactory">The meter factory to use.</param>
+    /// <returns>The configuration instance for method chaining.</returns>
+    IFluentAutoServiceConfiguration WithMeterFactory(IMeterFactory meterFactory);
+
+    /// <summary>
+    /// Sets the callback that receives the discovery report (<see cref="AutoServiceOptions.OnDiscoveryCompleted"/>).
+    /// </summary>
+    /// <param name="onDiscoveryCompleted">Called once per discovery with the report.</param>
+    /// <returns>The configuration instance for method chaining.</returns>
+    IFluentAutoServiceConfiguration OnDiscoveryCompleted(Action<Reporting.DiscoveryReport> onDiscoveryCompleted);
+
+    /// <summary>
     /// Configures the discovery process for test environments.
     /// This method applies test-specific settings such as excluding services marked with
     /// IgnoreInTests and optimizing for test execution speed over caching.
@@ -230,6 +259,17 @@ public interface IFluentAutoServiceConfiguration
     /// </param>
     /// <returns>The configuration instance for method chaining.</returns>
     IFluentAutoServiceConfiguration ForTestEnvironment(bool isTestEnvironment = true);
+
+    /// <summary>
+    /// Sets the environment name, overriding the environment variables: <see cref="ConfigurationContext.Environment"/>
+    /// (seen by <c>When(...)</c> and validation rules) and the environment <c>[ConditionalService]</c> conditions see
+    /// (<see cref="AutoServiceOptions.EnvironmentName"/>). Without it the name comes from <c>ASPNETCORE_ENVIRONMENT</c>,
+    /// else <c>DOTNET_ENVIRONMENT</c>, else <c>Testing</c> (see <see cref="ForTestEnvironment"/>) or <c>Production</c>.
+    /// </summary>
+    /// <param name="environment">The environment name, for example <c>"Staging"</c>.</param>
+    /// <returns>The configuration instance for method chaining.</returns>
+    /// <exception cref="ArgumentException"><paramref name="environment"/> is null, empty or white space.</exception>
+    IFluentAutoServiceConfiguration WithEnvironment(string environment);
 
     /// <summary>
     /// Provides an IConfiguration instance for conditional service registration.

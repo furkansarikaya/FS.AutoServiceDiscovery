@@ -61,10 +61,10 @@ public class PluginCoordinatorStatistics
     public long TotalServicesDiscovered { get; set; }
 
     /// <summary>
-    /// Gets or sets the time when statistics collection began.
-    /// This provides context for understanding the time period these statistics cover.
+    /// Gets or sets the time (UTC) when statistics collection began: when the coordinator was created, read from its
+    /// <see cref="TimeProvider"/>.
     /// </summary>
-    public DateTime StatisticsStartTime { get; set; } = DateTime.UtcNow;
+    public DateTime StatisticsStartTime { get; set; }
 
     /// <summary>
     /// Calculates the success rate as a percentage of successful executions.
@@ -97,10 +97,11 @@ public class PluginCoordinatorStatistics
         : 0;
 
     /// <summary>
-    /// Gets the duration for which statistics have been collected.
+    /// Gets or sets how long statistics had been collected when this snapshot was taken (from
+    /// <see cref="StatisticsStartTime"/> to the moment <see cref="IPluginCoordinator.GetStatistics"/> ran).
     /// This provides context for interpreting rate-based metrics.
     /// </summary>
-    public TimeSpan StatisticsCollectionDuration => DateTime.UtcNow - StatisticsStartTime;
+    public TimeSpan StatisticsCollectionDuration { get; set; }
 
     /// <summary>
     /// Creates a snapshot copy of these statistics for safe sharing and analysis.
@@ -119,7 +120,8 @@ public class PluginCoordinatorStatistics
             SuccessfulExecutions = this.SuccessfulExecutions,
             TotalPluginsExecuted = this.TotalPluginsExecuted,
             TotalServicesDiscovered = this.TotalServicesDiscovered,
-            StatisticsStartTime = this.StatisticsStartTime
+            StatisticsStartTime = this.StatisticsStartTime,
+            StatisticsCollectionDuration = this.StatisticsCollectionDuration
         };
     }
 }

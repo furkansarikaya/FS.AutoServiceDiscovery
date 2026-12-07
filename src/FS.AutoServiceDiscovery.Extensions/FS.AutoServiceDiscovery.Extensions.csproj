@@ -1,41 +1,38 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
     <PropertyGroup>
-        <TargetFramework>net10.0</TargetFramework>
+        <TargetFramework>net11.0</TargetFramework>
         <ImplicitUsings>enable</ImplicitUsings>
         <Nullable>enable</Nullable>
-        <GeneratePackageOnBuild>true</GeneratePackageOnBuild>
         <IsPackable>true</IsPackable>
 
         <!-- Package Information -->
         <PackageId>FS.AutoServiceDiscovery.Extensions</PackageId>
-        <Version>10.0.5</Version>
-        <Authors>Furkan SARIKAYA</Authors>
-        <Company>Furkan SARIKAYA</Company>
-        <Description>Convention-based automatic service registration for .NET applications. Discovers and registers Services, Repositories, and other dependencies with minimal configuration. Supports multiple lifetime scopes and custom naming conventions.</Description>
-        <Copyright>Copyright © Furkan Sarıkaya 2025-2026</Copyright>
+        <Version>11.0.0</Version>
+        <Authors>Furkan Sarıkaya</Authors>
+        <Company>Furkan Sarıkaya</Company>
+        <Product>FS.AutoServiceDiscovery</Product>
+        <Description>Attribute-driven service registration for .NET 11: discovers and registers services, open generics, decorators and keyed services from attributes and naming conventions, with conditions, profiles, scope validation, a discovery report and OpenTelemetry-compatible telemetry. Ships a source generator (compile-time discovery manifest) and ASD001-ASD006 analyzers. No dependencies beyond Microsoft.Extensions.Configuration.Binder.</Description>
+        <Copyright>Copyright © 2025-2026 Furkan Sarıkaya</Copyright>
 
         <!-- Package Metadata -->
-        <PackageTags>dependency-injection;di;ioc;service-registration;convention-based;dotnet;net10;keyed-services;open-generics;decorator-pattern</PackageTags>
+        <PackageTags>dependency-injection;di;ioc;service-registration;service-discovery;convention-based;dotnet;net11;keyed-services;open-generics;decorator-pattern;opentelemetry;source-generator;analyzers</PackageTags>
         <PackageProjectUrl>https://github.com/furkansarikaya/FS.AutoServiceDiscovery</PackageProjectUrl>
         <RepositoryUrl>https://github.com/furkansarikaya/FS.AutoServiceDiscovery</RepositoryUrl>
         <RepositoryType>git</RepositoryType>
         <PackageLicenseExpression>MIT</PackageLicenseExpression>
         <PackageReadmeFile>README.md</PackageReadmeFile>
         <PackageIcon>icon.png</PackageIcon>
-        <PackageReleaseNotes>v10.0.2: Added Keyed Services, TryAdd pattern, Multiple Interface Registration, Open Generics, Decorator Pattern, Scope Validation, System.Diagnostics.Metrics telemetry, ILogger integration, security hardening, and production readiness improvements.</PackageReleaseNotes>
+        <PackageReleaseNotes>11.0.0 targets net11.0 only: one discovery pipeline, generic attributes and condition types, DiscoveryReport and VerifyAutoServices, OpenTelemetry-compatible tracing and metrics, TimeProvider and IMeterFactory injection, source-generated logging, a compile-time discovery manifest with ASD001-ASD006 analyzers, many bug fixes, and no dependencies beyond Microsoft.Extensions.Configuration.Binder. Includes breaking changes, see https://github.com/furkansarikaya/FS.AutoServiceDiscovery/blob/main/CHANGELOG.md</PackageReleaseNotes>
         <LangVersion>latest</LangVersion>
 
-        <!-- Code Quality -->
+        <!-- Code Quality: every warning is an error, including CS1591 (public API without XML docs) -->
         <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
-        <WarningsAsErrors />
-
-        <!-- Documentation -->
-        <DocumentationFile>bin\$(Configuration)\$(TargetFramework)\$(AssemblyName).xml</DocumentationFile>
+        <GenerateDocumentationFile>true</GenerateDocumentationFile>
 
         <!-- Production Readiness -->
         <Deterministic>true</Deterministic>
-        <ContinuousIntegrationBuild Condition="'$(CI)' == 'true'">true</ContinuousIntegrationBuild>
+        <ContinuousIntegrationBuild Condition="'$(CI)' == 'true' Or '$(GITHUB_ACTIONS)' == 'true'">true</ContinuousIntegrationBuild>
         <EmbedUntrackedSources>true</EmbedUntrackedSources>
         <PublishRepositoryUrl>true</PublishRepositoryUrl>
         <IncludeSymbols>true</IncludeSymbols>
@@ -43,19 +40,25 @@
         <IsAotCompatible>false</IsAotCompatible>
     </PropertyGroup>
 
-    <PropertyGroup Condition="'$(Configuration)'=='Release'">
-        <GenerateDocumentationFile>true</GenerateDocumentationFile>
-        <NoWarn>$(NoWarn);1591</NoWarn>
-    </PropertyGroup>
-
-    <!-- Package Dependencies -->
+    <!-- Package Dependencies:
+         Microsoft.Extensions.DependencyInjection.Abstractions, Logging.Abstractions and Configuration.Abstractions
+         ship in the Microsoft.NETCore.App shared framework starting with .NET 11; referencing them reports NU1510. -->
     <ItemGroup>
-        <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.5" />
-        <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="10.0.5" />
-        <PackageReference Include="Microsoft.Extensions.DependencyModel" Version="10.0.5" />
-        <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.5" />
-        <PackageReference Include="Microsoft.Extensions.Configuration.Abstractions" Version="10.0.5" />
-        <PackageReference Include="Microsoft.Extensions.Configuration.Binder" Version="10.0.5" />
+        <PackageReference Include="Microsoft.Extensions.Configuration.Binder" Version="11.0.0" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <InternalsVisibleTo Include="FS.AutoServiceDiscovery.Extensions.Tests" />
+    </ItemGroup>
+
+    <!-- Source generator and analyzer: built before the library and shipped in analyzers/dotnet/cs. Build-time only:
+         no runtime reference, no package dependency (ReferenceOutputAssembly=false, PrivateAssets=all). -->
+    <ItemGroup>
+        <ProjectReference Include="..\FS.AutoServiceDiscovery.Extensions.Generators\FS.AutoServiceDiscovery.Extensions.Generators.csproj"
+                          ReferenceOutputAssembly="false" PrivateAssets="all" />
+        <None Include="..\FS.AutoServiceDiscovery.Extensions.Generators\bin\$(Configuration)\netstandard2.0\FS.AutoServiceDiscovery.Extensions.Generators.dll"
+              Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
+        <None Update="buildTransitive\FS.AutoServiceDiscovery.Extensions.props" Pack="true" PackagePath="buildTransitive/$(PackageId).props" />
     </ItemGroup>
 
     <!-- Include README in package -->

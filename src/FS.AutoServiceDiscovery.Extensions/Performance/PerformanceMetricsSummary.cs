@@ -55,6 +55,12 @@ public class PerformanceMetricsSummary
     public List<PluginSummary> PluginMetrics { get; set; } = new();
 
     /// <summary>
+    /// Gets or sets the metrics recorded with <see cref="IPerformanceMetricsCollector.RecordCustomMetric"/>, one entry
+    /// per metric name, ordered by name.
+    /// </summary>
+    public List<CustomMetricSummary> CustomMetrics { get; set; } = [];
+
+    /// <summary>
     /// Gets or sets the total number of services registered across all discovery operations.
     /// This represents the total "productivity" of the discovery system.
     /// </summary>
@@ -234,6 +240,11 @@ public class PerformanceMetricsSummary
         public double AverageErrorsPerExecution { get; set; }
 
         /// <summary>
+        /// Gets or sets the average number of validation warnings per execution for this plugin.
+        /// </summary>
+        public double AverageWarningsPerExecution { get; set; }
+
+        /// <summary>
         /// Calculates the average number of services discovered per execution.
         /// This productivity metric helps evaluate the plugin's effectiveness.
         /// </summary>
@@ -253,6 +264,33 @@ public class PerformanceMetricsSummary
                 return "Critical";
             }
         }
+    }
+
+    /// <summary>
+    /// Aggregate of one custom metric (<see cref="IPerformanceMetricsCollector.RecordCustomMetric"/>).
+    /// </summary>
+    public class CustomMetricSummary
+    {
+        /// <summary>Gets or sets the metric name.</summary>
+        public string Name { get; set; } = string.Empty;
+
+        /// <summary>Gets or sets how many values were recorded.</summary>
+        public long RecordCount { get; set; }
+
+        /// <summary>Gets or sets the sum of the recorded values.</summary>
+        public double Total { get; set; }
+
+        /// <summary>Gets or sets the smallest recorded value (0 when nothing was recorded).</summary>
+        public double Minimum { get; set; }
+
+        /// <summary>Gets or sets the largest recorded value (0 when nothing was recorded).</summary>
+        public double Maximum { get; set; }
+
+        /// <summary>Gets the mean of the recorded values (0 when nothing was recorded).</summary>
+        public double Average => RecordCount > 0 ? Total / RecordCount : 0;
+
+        /// <summary>Gets or sets the tags given with the first recording of the metric.</summary>
+        public Dictionary<string, string> Tags { get; set; } = [];
     }
 
     /// <summary>
@@ -301,12 +339,24 @@ public class PerformanceMetricsSummary
             report.AppendLine();
         }
 
-        if (CacheMetrics.Count == 0) return report.ToString();
-        report.AppendLine("Cache Performance:");
-        report.AppendLine($"  Average Hit Rate: {CacheMetrics.Average(c => c.HitRate):F1}%");
-        if (MostEffectiveCache != null)
+        if (CacheMetrics.Count != 0)
         {
-            report.AppendLine($"  Most Effective Cache: {MostEffectiveCache.OperationType} ({MostEffectiveCache.HitRate:F1}% hit rate)");
+            report.AppendLine("Cache Performance:");
+            report.AppendLine($"  Average Hit Rate: {CacheMetrics.Average(c => c.HitRate):F1}%");
+            if (MostEffectiveCache != null)
+            {
+                report.AppendLine($"  Most Effective Cache: {MostEffectiveCache.OperationType} ({MostEffectiveCache.HitRate:F1}% hit rate)");
+            }
+            report.AppendLine();
+        }
+
+        if (CustomMetrics.Count != 0)
+        {
+            report.AppendLine("Custom Metrics:");
+            foreach (var metric in CustomMetrics)
+            {
+                report.AppendLine($"  {metric.Name}: count {metric.RecordCount:N0}, avg {metric.Average:F2}, min {metric.Minimum:F2}, max {metric.Maximum:F2}");
+            }
         }
 
         return report.ToString();

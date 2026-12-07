@@ -1,7 +1,8 @@
 using System.Collections.Concurrent;
-using System.Diagnostics;
+using System.Diagnostics.Metrics;
 using System.Reflection;
 using FS.AutoServiceDiscovery.Extensions.Configuration;
+using FS.AutoServiceDiscovery.Extensions.Diagnostics;
 using FS.AutoServiceDiscovery.Extensions.Performance;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -29,10 +30,16 @@ namespace FS.AutoServiceDiscovery.Extensions.Architecture;
 /// </summary>
 public class PluginCoordinator : IPluginCoordinator
 {
-    private readonly ConcurrentDictionary<string, IServiceDiscoveryPlugin> _registeredPlugins = new();
+    private readonly ConcurrentDictionary<string, Registration> _registeredPlugins = new();
     private readonly IPerformanceMetricsCollector _metricsCollector;
     private readonly ILogger<PluginCoordinator> _logger;
-    private readonly PluginCoordinatorStatistics _statistics = new();
+    private readonly TimeProvider _timeProvider;
+    private readonly AutoServiceDiscoveryInstrumentation _instruments;
+    private readonly DateTimeOffset _statisticsStartTime;
+    private long _totalExecutions;
+    private long _successfulExecutions;
+    private long _totalPluginsExecuted;
+    private long _totalServicesDiscovered;
 
     /// <summary>
     /// Initializes a new instance of the plugin coordinator with the specified metrics collector.
@@ -44,10 +51,34 @@ public class PluginCoordinator : IPluginCoordinator
     /// The metrics collector for tracking plugin performance and coordination statistics.
     /// </param>
     /// <param name="logger">Logger for structured logging of plugin coordination activities.</param>
-    public PluginCoordinator(IPerformanceMetricsCollector metricsCollector, ILogger<PluginCoordinator> logger)
+    /// <param name="timeProvider">
+    /// Clock for execution times, registration times and statistics. Defaults to <see cref="TimeProvider.System"/>
+    /// (also when the container has no <see cref="TimeProvider"/> registered).
+    /// </param>
+    /// <param name="meterFactory">
+    /// Creates the meter for plugin metrics (<c>fs.auto_service_discovery.plugin.duration</c>); the container's
+    /// <see cref="IMeterFactory"/> when one is registered. Without it, metrics go to the static meter.
+    /// </param>
+    /// <param name="plugins">
+    /// Plugins registered right away, as with <see cref="RegisterPlugin"/>: the <see cref="IServiceDiscoveryPlugin"/>
+    /// services of the container (added with <c>AddAutoDiscoveryInfrastructure(o =&gt; o.AddPlugin...)</c> or
+    /// <c>AddServiceDiscoveryPlugin&lt;T&gt;()</c>). A plugin without a name, or a second plugin with the same name,
+    /// throws, exactly as <see cref="RegisterPlugin"/> does.
+    /// </param>
+    public PluginCoordinator(IPerformanceMetricsCollector metricsCollector, ILogger<PluginCoordinator> logger,
+        TimeProvider? timeProvider = null, IMeterFactory? meterFactory = null, IEnumerable<IServiceDiscoveryPlugin>? plugins = null)
     {
         _metricsCollector = metricsCollector ?? throw new ArgumentNullException(nameof(metricsCollector));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _timeProvider = timeProvider ?? TimeProvider.System;
+        _instruments = AutoServiceDiscoveryInstrumentation.For(meterFactory);
+        _statisticsStartTime = _timeProvider.GetUtcNow();
+
+        if (plugins is null)
+            return;
+
+        foreach (var plugin in plugins)
+            RegisterPlugin(plugin);
     }
 
     /// <summary>
@@ -70,138 +101,136 @@ public class PluginCoordinator : IPluginCoordinator
     /// </summary>
     public PluginExecutionResult ExecutePlugins(IEnumerable<Assembly> assemblies, AutoServiceOptions options)
     {
-        var executionStopwatch = Stopwatch.StartNew();
+        var executionStart = _timeProvider.GetTimestamp();
         var result = new PluginExecutionResult();
         var assemblyList = assemblies.ToList();
         
         // Get ordered plugins for execution
-        var orderedPlugins = _registeredPlugins.Values.OrderBy(p => p.Priority).ToList();
+        var orderedRegistrations = _registeredPlugins.Values
+            .OrderBy(r => r.Plugin.Priority)
+            .ThenBy(r => r.Plugin.Name, StringComparer.Ordinal)
+            .ToList();
+        var orderedPlugins = orderedRegistrations.Select(r => r.Plugin).ToList();
         
         if (options.EnableLogging)
         {
-            _logger.LogInformation("Starting plugin coordination with {PluginCount} plugins across {AssemblyCount} assemblies...",
-                orderedPlugins.Count, assemblyList.Count);
+            Log.CoordinationStarting(_logger, orderedPlugins.Count, assemblyList.Count);
         }
 
         // Execute each plugin in isolation
-        foreach (var plugin in orderedPlugins)
+        foreach (var registration in orderedRegistrations)
         {
-            var pluginStopwatch = Stopwatch.StartNew();
+            var plugin = registration.Plugin;
+            var telemetry = PluginExecutionTelemetry.Start(_instruments, _timeProvider, plugin.Name);
             var pluginResult = new PluginExecutionResult.PluginResult
             {
                 PluginName = plugin.Name,
                 ExecutionOrder = result.PluginResults.Count + 1
             };
 
+            List<ServiceRegistrationInfo>? discoveredServices = null;
+            PluginValidationResult validationResult;
+            Exception? failure = null;
             try
             {
                 if (options.EnableLogging)
                 {
-                    _logger.LogInformation("Executing plugin: {PluginName} (Priority: {Priority})", plugin.Name, plugin.Priority);
+                    Log.ExecutingPlugin(_logger, plugin.Name, plugin.Priority);
                 }
 
                 // Filter assemblies that this plugin can process
                 var relevantAssemblies = assemblyList.Where(plugin.CanProcessAssembly).ToList();
-
                 if (relevantAssemblies.Count == 0)
                 {
                     if (options.EnableLogging)
                     {
-                        _logger.LogDebug("Plugin {PluginName} has no relevant assemblies to process", plugin.Name);
+                        Log.PluginHasNoAssemblies(_logger, plugin.Name);
                     }
-                    pluginResult.ValidationResult = PluginValidationResult.Success();
-                    result.PluginResults.Add(pluginResult);
-                    continue;
-                }
 
-                // Execute plugin discovery
-                var discoveredServices = new List<ServiceRegistrationInfo>();
-                foreach (var assembly in relevantAssemblies)
-                {
-                    var assemblyServices = plugin.DiscoverServices(assembly, options);
-                    discoveredServices.AddRange(assemblyServices);
-                }
-
-                pluginResult.DiscoveredServices = discoveredServices;
-
-                // Validate plugin results
-                var validationResult = plugin.ValidateDiscoveredServices(
-                    discoveredServices,
-                    result.AllDiscoveredServices,
-                    options);
-
-                pluginResult.ValidationResult = validationResult;
-
-                // If validation passed, add services to the global result
-                if (validationResult.IsValid)
-                {
-                    result.AllDiscoveredServices.AddRange(discoveredServices);
-                    pluginResult.IsSuccessful = true;
-
-                    if (options.EnableLogging)
-                    {
-                        _logger.LogInformation("Plugin {PluginName} discovered {Count} services successfully",
-                            plugin.Name, discoveredServices.Count);
-                    }
+                    validationResult = PluginValidationResult.Success();
                 }
                 else
                 {
-                    result.HasErrors = true;
-                    if (options.EnableLogging)
+                    // Execute plugin discovery
+                    discoveredServices = [];
+                    foreach (var assembly in relevantAssemblies)
                     {
-                        _logger.LogWarning("Plugin {PluginName} validation failed: {Errors}",
-                            plugin.Name, string.Join("; ", validationResult.Errors));
+                        discoveredServices.AddRange(plugin.DiscoverServices(assembly, options));
                     }
+
+                    // Validate plugin results
+                    validationResult = plugin.ValidateDiscoveredServices(discoveredServices, result.AllDiscoveredServices, options);
                 }
-
-                // Record plugin performance metrics
-                pluginStopwatch.Stop();
-                _metricsCollector.RecordPluginExecution(
-                    plugin.Name,
-                    pluginStopwatch.Elapsed,
-                    discoveredServices.Count,
-                    validationResult);
-
             }
             catch (Exception ex)
             {
                 // Isolate plugin failures to prevent cascade failures
-                pluginStopwatch.Stop();
-                pluginResult.IsSuccessful = false;
-                pluginResult.ValidationResult = PluginValidationResult.Failure($"Plugin execution failed: {ex.Message}");
+                failure = ex;
+                validationResult = PluginValidationResult.Failure($"Plugin execution failed: {ex.Message}");
+            }
+
+            var discoveredCount = failure is null ? discoveredServices?.Count ?? 0 : 0;
+            var outcome = failure is not null ? AutoServiceDiscoveryInstrumentation.Error
+                : validationResult.IsValid ? AutoServiceDiscoveryInstrumentation.Success
+                : AutoServiceDiscoveryInstrumentation.Invalid;
+            var elapsed = telemetry.End(outcome, discoveredCount, failure);
+
+            pluginResult.ExecutionTime = elapsed;
+            pluginResult.ValidationResult = validationResult;
+            pluginResult.IsSuccessful = outcome == AutoServiceDiscoveryInstrumentation.Success;
+            if (pluginResult.IsSuccessful)
+                registration.LastExecutedAt = _timeProvider.GetUtcNow().UtcDateTime;
+            if (failure is null && discoveredServices is not null)
+                pluginResult.DiscoveredServices = discoveredServices;
+
+            if (failure is not null)
+            {
                 result.HasErrors = true;
+                Log.PluginThrew(_logger, failure, plugin.Name);
+            }
+            else if (validationResult.IsValid)
+            {
+                // If validation passed, add services to the global result
+                result.AllDiscoveredServices.AddRange(discoveredServices ?? []);
+                if (options.EnableLogging && discoveredServices is not null)
+                {
+                    Log.PluginSucceeded(_logger, plugin.Name, discoveredServices.Count);
+                }
+            }
+            else
+            {
+                result.HasErrors = true;
+                if (options.EnableLogging)
+                {
+                    Log.PluginInvalid(_logger, plugin.Name, string.Join("; ", validationResult.Errors));
+                }
+            }
 
-                _logger.LogError(ex, "Plugin {PluginName} threw exception during execution", plugin.Name);
-
-                // Still record metrics for failed executions
-                _metricsCollector.RecordPluginExecution(
-                    plugin.Name,
-                    pluginStopwatch.Elapsed,
-                    0,
-                    pluginResult.ValidationResult);
+            // Record plugin performance metrics (failed executions included); a plugin with no relevant assemblies did no work
+            if (failure is not null || discoveredServices is not null)
+            {
+                _metricsCollector.RecordPluginExecution(plugin.Name, elapsed, discoveredCount, validationResult);
             }
 
             result.PluginResults.Add(pluginResult);
         }
 
         // Finalize execution results
-        executionStopwatch.Stop();
-        result.TotalExecutionTime = executionStopwatch.Elapsed;
+        result.TotalExecutionTime = _timeProvider.GetElapsedTime(executionStart);
         result.IsSuccessful = !result.HasErrors;
 
         // Update coordinator statistics
-        _statistics.TotalExecutions++;
+        Interlocked.Increment(ref _totalExecutions);
         if (result.IsSuccessful)
         {
-            _statistics.SuccessfulExecutions++;
+            Interlocked.Increment(ref _successfulExecutions);
         }
-        _statistics.TotalPluginsExecuted += orderedPlugins.Count;
-        _statistics.TotalServicesDiscovered += result.AllDiscoveredServices.Count;
+        Interlocked.Add(ref _totalPluginsExecuted, orderedPlugins.Count);
+        Interlocked.Add(ref _totalServicesDiscovered, result.AllDiscoveredServices.Count);
 
         if (options.EnableLogging)
         {
-            _logger.LogInformation("Plugin coordination completed in {ElapsedMs}ms. Total services discovered: {Count}",
-                executionStopwatch.ElapsedMilliseconds, result.AllDiscoveredServices.Count);
+            Log.CoordinationCompleted(_logger, result.TotalExecutionTime.TotalMilliseconds, result.AllDiscoveredServices.Count);
         }
 
         return result;
@@ -222,11 +251,8 @@ public class PluginCoordinator : IPluginCoordinator
         if (string.IsNullOrWhiteSpace(plugin.Name))
             throw new ArgumentException("Plugin must have a valid name", nameof(plugin));
 
-        if (_registeredPlugins.ContainsKey(plugin.Name))
+        if (!_registeredPlugins.TryAdd(plugin.Name, new Registration(plugin, _timeProvider.GetUtcNow().UtcDateTime)))
             throw new InvalidOperationException($"A plugin with name '{plugin.Name}' is already registered");
-
-        _registeredPlugins.TryAdd(plugin.Name, plugin);
-        _statistics.RegisteredPluginsCount = _registeredPlugins.Count;
     }
 
     /// <summary>
@@ -237,12 +263,7 @@ public class PluginCoordinator : IPluginCoordinator
         if (string.IsNullOrWhiteSpace(pluginName))
             return false;
 
-        var removed = _registeredPlugins.TryRemove(pluginName, out _);
-        if (removed)
-        {
-            _statistics.RegisteredPluginsCount = _registeredPlugins.Count;
-        }
-        return removed;
+        return _registeredPlugins.TryRemove(pluginName, out _);
     }
 
     /// <summary>
@@ -250,12 +271,14 @@ public class PluginCoordinator : IPluginCoordinator
     /// </summary>
     public IEnumerable<PluginInfo> GetRegisteredPlugins()
     {
-        return _registeredPlugins.Values.Select(plugin => new PluginInfo
+        return _registeredPlugins.Values.Select(registration => new PluginInfo
         {
-            Name = plugin.Name,
-            Priority = plugin.Priority,
-            TypeName = plugin.GetType().FullName ?? plugin.GetType().Name,
-            IsActive = true // In this implementation, all registered plugins are considered active
+            Name = registration.Plugin.Name,
+            Priority = registration.Plugin.Priority,
+            TypeName = registration.Plugin.GetType().FullName ?? registration.Plugin.GetType().Name,
+            RegistrationTime = registration.RegisteredAt,
+            LastExecutionTime = registration.LastExecutedAt,
+            Version = VersionOf(registration.Plugin.GetType().Assembly)
         }).ToList();
     }
 
@@ -266,11 +289,36 @@ public class PluginCoordinator : IPluginCoordinator
     {
         return new PluginCoordinatorStatistics
         {
-            RegisteredPluginsCount = _statistics.RegisteredPluginsCount,
-            TotalExecutions = _statistics.TotalExecutions,
-            SuccessfulExecutions = _statistics.SuccessfulExecutions,
-            TotalPluginsExecuted = _statistics.TotalPluginsExecuted,
-            TotalServicesDiscovered = _statistics.TotalServicesDiscovered
+            RegisteredPluginsCount = _registeredPlugins.Count,
+            TotalExecutions = Interlocked.Read(ref _totalExecutions),
+            SuccessfulExecutions = Interlocked.Read(ref _successfulExecutions),
+            TotalPluginsExecuted = Interlocked.Read(ref _totalPluginsExecuted),
+            TotalServicesDiscovered = Interlocked.Read(ref _totalServicesDiscovered),
+            StatisticsStartTime = _statisticsStartTime.UtcDateTime,
+            StatisticsCollectionDuration = _timeProvider.GetUtcNow() - _statisticsStartTime
         };
+    }
+
+    private static string? VersionOf(Assembly assembly) =>
+        assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
+        ?? assembly.GetName().Version?.ToString();
+
+    private sealed class Registration(IServiceDiscoveryPlugin plugin, DateTime registeredAt)
+    {
+        private long _lastExecutedTicks = -1;
+
+        public IServiceDiscoveryPlugin Plugin { get; } = plugin;
+
+        public DateTime RegisteredAt { get; } = registeredAt;
+
+        public DateTime? LastExecutedAt
+        {
+            get
+            {
+                var ticks = Interlocked.Read(ref _lastExecutedTicks);
+                return ticks < 0 ? null : new DateTime(ticks, DateTimeKind.Utc);
+            }
+            set => Interlocked.Exchange(ref _lastExecutedTicks, value!.Value.Ticks);
+        }
     }
 }

@@ -1,8 +1,10 @@
+using System.Diagnostics.Metrics;
 using System.Reflection;
 using FS.AutoServiceDiscovery.Extensions.Architecture;
 using FS.AutoServiceDiscovery.Extensions.Architecture.Conventions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace FS.AutoServiceDiscovery.Extensions.Configuration.FluentConfiguration;
 
@@ -29,9 +31,7 @@ public class FluentAutoServiceConfiguration : IFluentAutoServiceConfiguration
     private readonly List<string> _excludedNamespaces = [];
     private readonly List<Func<ConfigurationContext, bool>> _conditions = [];
     private readonly List<INamingConvention> _namingConventions = [];
-    private readonly List<Type> _namingConventionTypes = [];
     private readonly List<IServiceDiscoveryPlugin> _plugins = [];
-    private readonly List<Type> _pluginTypes = [];
     private readonly List<Func<ConfigurationContext, ConfigurationValidationResult>> _validationRules = [];
 
     private string? _profile;
@@ -39,15 +39,46 @@ public class FluentAutoServiceConfiguration : IFluentAutoServiceConfiguration
     private ServiceLifetime? _defaultLifetime;
     private bool _performanceOptimizations = true;
     private bool _enableLogging = true;
+    private ILoggerFactory? _loggerFactory;
+    private TimeProvider _timeProvider = TimeProvider.System;
+    private IMeterFactory? _meterFactory;
+    private Action<Reporting.DiscoveryReport>? _onDiscoveryCompleted;
     private bool _isTestEnvironment;
     private IConfiguration? _configuration;
+    private string? _environment;
+    private Func<string, string?>? _environmentVariableReader;
 
     /// <summary>
     /// Gets the configuration context that provides runtime information for configuration decisions.
     /// This context is continuously updated as the configuration is built and provides the foundation
     /// for conditional logic and validation rules.
     /// </summary>
-    public ConfigurationContext Context { get; private set; } = new();
+    public ConfigurationContext Context { get; private set; }
+
+    /// <summary>
+    /// Creates an empty configuration.
+    /// </summary>
+    /// <param name="timeProvider">
+    /// Clock that stamps <see cref="ConfigurationContext.CreatedAt"/> and that discovery uses unless
+    /// <see cref="WithTimeProvider"/> sets another one. Defaults to <see cref="TimeProvider.System"/>.
+    /// </param>
+    public FluentAutoServiceConfiguration(TimeProvider? timeProvider = null)
+    {
+        _timeProvider = timeProvider ?? TimeProvider.System;
+        Context = new ConfigurationContext { CreatedAt = _timeProvider.GetUtcNow().UtcDateTime };
+        UpdateContext();
+    }
+
+    /// <summary>Reads the environment variables <see cref="ConfigurationContext.Environment"/> defaults to; tests replace it instead of changing the process environment.</summary>
+    internal Func<string, string?>? EnvironmentVariableReader
+    {
+        get => _environmentVariableReader;
+        set
+        {
+            _environmentVariableReader = value;
+            UpdateContext();
+        }
+    }
 
     /// <summary>
     /// Gets the read-only collection of assemblies that have been configured for discovery.
@@ -190,13 +221,12 @@ public class FluentAutoServiceConfiguration : IFluentAutoServiceConfiguration
     }
 
     /// <summary>
-    /// Adds a conditional constraint that must be satisfied for discovery to proceed.
-    /// This method enables complex conditional logic for service registration based on
-    /// runtime conditions, configuration values, or other dynamic factors.
+    /// Adds a condition that must be satisfied for discovery to proceed. Conditions are combined with AND and
+    /// evaluated once, when the options are built (<see cref="BuildOptions"/>, i.e. on <c>Apply()</c>), against the
+    /// final <see cref="Context"/>; if any is false, nothing is registered.
     /// </summary>
     /// <param name="condition">
-    /// A predicate function that receives the configuration context and returns true
-    /// if the condition is satisfied. If false, affected services will be excluded.
+    /// A predicate that receives the configuration context and returns true if discovery should proceed.
     /// </param>
     /// <returns>The configuration instance for method chaining.</returns>
     public IFluentAutoServiceConfiguration When(Func<ConfigurationContext, bool> condition)
@@ -270,28 +300,24 @@ public class FluentAutoServiceConfiguration : IFluentAutoServiceConfiguration
     public IFluentAutoServiceConfiguration ExcludeNamespaces(params string[] namespaces)
     {
         if (namespaces == null) throw new ArgumentNullException(nameof(namespaces));
-        
-        foreach (var ns in namespaces.Where(n => !string.IsNullOrWhiteSpace(n)))
-        {
-            if (!_excludedNamespaces.Contains(ns))
-            {
-                _excludedNamespaces.Add(ns);
-            }
-        }
 
-        // Convert namespace exclusions to type filters
         foreach (var ns in namespaces)
         {
-            var namespaceName = ns.EndsWith("*") ? ns[..^1] : ns;
-            var isWildcard = ns.EndsWith("*");
-            
-            ExcludeTypes(type => 
-                type.Namespace != null && (
-                    (isWildcard && type.Namespace.StartsWith(namespaceName, StringComparison.OrdinalIgnoreCase)) ||
-                    (!isWildcard && string.Equals(type.Namespace, namespaceName, StringComparison.OrdinalIgnoreCase))
-                ));
+            if (string.IsNullOrWhiteSpace(ns) || _excludedNamespaces.Contains(ns))
+                continue;
+
+            _excludedNamespaces.Add(ns);
+
+            // "Foo*" and "Foo.*" exclude "Foo" and "Foo.Anything", but not "FooBar".
+            var isWildcard = ns.EndsWith('*');
+            var namespaceName = isWildcard ? ns.TrimEnd('*').TrimEnd('.') : ns;
+            ExcludeTypes(type => type.Namespace is { } typeNamespace &&
+                                 (string.Equals(typeNamespace, namespaceName, StringComparison.OrdinalIgnoreCase) ||
+                                  (isWildcard && typeNamespace.Length > namespaceName.Length &&
+                                   typeNamespace[namespaceName.Length] == '.' &&
+                                   typeNamespace.StartsWith(namespaceName, StringComparison.OrdinalIgnoreCase))));
         }
-        
+
         return this;
     }
 
@@ -329,19 +355,17 @@ public class FluentAutoServiceConfiguration : IFluentAutoServiceConfiguration
     }
 
     /// <summary>
-    /// Adds a custom naming convention using a type that will be instantiated via dependency injection.
-    /// This allows naming conventions to have their own dependencies injected during construction.
+    /// Adds a custom naming convention of the given type, created with its public parameterless constructor.
     /// </summary>
     /// <typeparam name="TNamingConvention">
     /// The type of naming convention to add. Must implement INamingConvention and have
-    /// a constructor that can be satisfied by the dependency injection container.
+    /// a public parameterless constructor.
     /// </typeparam>
     /// <returns>The configuration instance for method chaining.</returns>
     public IFluentAutoServiceConfiguration WithNamingConvention<TNamingConvention>()
-        where TNamingConvention : class, INamingConvention
+        where TNamingConvention : class, INamingConvention, new()
     {
-        _namingConventionTypes.Add(typeof(TNamingConvention));
-        return this;
+        return WithNamingConvention(new TNamingConvention());
     }
 
     /// <summary>
@@ -363,19 +387,17 @@ public class FluentAutoServiceConfiguration : IFluentAutoServiceConfiguration
     }
 
     /// <summary>
-    /// Adds a service discovery plugin using a type that will be instantiated via dependency injection.
-    /// This allows plugins to have their own dependencies injected during construction.
+    /// Adds a service discovery plugin of the given type, created with its public parameterless constructor.
     /// </summary>
     /// <typeparam name="TPlugin">
     /// The type of plugin to add. Must implement IServiceDiscoveryPlugin and have
-    /// a constructor that can be satisfied by the dependency injection container.
+    /// a public parameterless constructor.
     /// </typeparam>
     /// <returns>The configuration instance for method chaining.</returns>
     public IFluentAutoServiceConfiguration WithPlugin<TPlugin>()
-        where TPlugin : class, IServiceDiscoveryPlugin
+        where TPlugin : class, IServiceDiscoveryPlugin, new()
     {
-        _pluginTypes.Add(typeof(TPlugin));
-        return this;
+        return WithPlugin(new TPlugin());
     }
 
     /// <summary>
@@ -410,6 +432,51 @@ public class FluentAutoServiceConfiguration : IFluentAutoServiceConfiguration
     }
 
     /// <summary>
+    /// Sets the logger factory discovery logs to (<see cref="AutoServiceOptions.LoggerFactory"/>).
+    /// </summary>
+    /// <param name="loggerFactory">The logger factory to use.</param>
+    /// <returns>The configuration instance for method chaining.</returns>
+    public IFluentAutoServiceConfiguration WithLoggerFactory(ILoggerFactory loggerFactory)
+    {
+        _loggerFactory = loggerFactory ?? throw new ArgumentNullException(nameof(loggerFactory));
+        return this;
+    }
+
+    /// <summary>
+    /// Sets the clock discovery measures durations with (<see cref="AutoServiceOptions.TimeProvider"/>).
+    /// <see cref="ConfigurationContext.CreatedAt"/> keeps the time it was created with.
+    /// </summary>
+    /// <param name="timeProvider">The time provider to use.</param>
+    /// <returns>The configuration instance for method chaining.</returns>
+    public IFluentAutoServiceConfiguration WithTimeProvider(TimeProvider timeProvider)
+    {
+        _timeProvider = timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
+        return this;
+    }
+
+    /// <summary>
+    /// Sets the meter factory discovery creates its meter with (<see cref="AutoServiceOptions.MeterFactory"/>).
+    /// </summary>
+    /// <param name="meterFactory">The meter factory to use.</param>
+    /// <returns>The configuration instance for method chaining.</returns>
+    public IFluentAutoServiceConfiguration WithMeterFactory(IMeterFactory meterFactory)
+    {
+        _meterFactory = meterFactory ?? throw new ArgumentNullException(nameof(meterFactory));
+        return this;
+    }
+
+    /// <summary>
+    /// Sets the callback that receives the discovery report (<see cref="AutoServiceOptions.OnDiscoveryCompleted"/>).
+    /// </summary>
+    /// <param name="onDiscoveryCompleted">Called once per discovery with the report.</param>
+    /// <returns>The configuration instance for method chaining.</returns>
+    public IFluentAutoServiceConfiguration OnDiscoveryCompleted(Action<Reporting.DiscoveryReport> onDiscoveryCompleted)
+    {
+        _onDiscoveryCompleted = onDiscoveryCompleted ?? throw new ArgumentNullException(nameof(onDiscoveryCompleted));
+        return this;
+    }
+
+    /// <summary>
     /// Configures the discovery process for test environments.
     /// This method applies test-specific settings such as excluding services marked with
     /// IgnoreInTests and optimizing for test execution speed over caching.
@@ -422,6 +489,21 @@ public class FluentAutoServiceConfiguration : IFluentAutoServiceConfiguration
     public IFluentAutoServiceConfiguration ForTestEnvironment(bool isTestEnvironment = true)
     {
         _isTestEnvironment = isTestEnvironment;
+        UpdateContext();
+        return this;
+    }
+
+    /// <summary>
+    /// Sets the environment name, overriding the environment variables (see
+    /// <see cref="IFluentAutoServiceConfiguration.WithEnvironment"/>).
+    /// </summary>
+    /// <param name="environment">The environment name, for example <c>"Staging"</c>.</param>
+    /// <returns>The configuration instance for method chaining.</returns>
+    public IFluentAutoServiceConfiguration WithEnvironment(string environment)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(environment);
+
+        _environment = environment;
         UpdateContext();
         return this;
     }
@@ -472,11 +554,9 @@ public class FluentAutoServiceConfiguration : IFluentAutoServiceConfiguration
     /// </returns>
     public AutoServiceOptions BuildOptions()
     {
-        // Run validation before building
-        ValidateConfiguration();
-
-        // Update context one final time
+        // Refresh the context first: validation rules and conditions must see every setting made so far.
         UpdateContext();
+        ValidateConfiguration();
 
         // Determine the active profile
         var activeProfile = _profileResolver?.Invoke(Context) ?? _profile;
@@ -485,17 +565,31 @@ public class FluentAutoServiceConfiguration : IFluentAutoServiceConfiguration
         {
             Profile = activeProfile,
             IsTestEnvironment = _isTestEnvironment,
+            EnvironmentName = _environment,
+            EnvironmentVariableReader = _environmentVariableReader,
             EnableLogging = _enableLogging,
+            LoggerFactory = _loggerFactory,
+            TimeProvider = _timeProvider,
+            MeterFactory = _meterFactory,
+            OnDiscoveryCompleted = _onDiscoveryCompleted,
             Configuration = _configuration,
             EnablePerformanceOptimizations = _performanceOptimizations,
             EnableParallelProcessing = _performanceOptimizations,
-            EnablePerformanceMetrics = _performanceOptimizations,
             TypeExcludeFilters = new List<Func<Type, bool>>(_typeFilters),
-            TypeIncludeFilters = new List<Func<Type, bool>>(_includeFilters)
+            TypeIncludeFilters = new List<Func<Type, bool>>(_includeFilters),
+            DefaultLifetime = _defaultLifetime ?? ServiceLifetime.Scoped,
+            // When(...) conditions gate the whole discovery (AND): evaluated once, against the final context.
+            SkipDiscovery = !_conditions.TrueForAll(condition => condition(Context))
         };
 
         return options;
     }
+
+    /// <summary>The naming conventions added with <c>WithNamingConvention</c>, in the order they were added.</summary>
+    internal IReadOnlyList<INamingConvention> NamingConventions => _namingConventions;
+
+    /// <summary>The plugins added with <c>WithPlugin</c>, in the order they were added.</summary>
+    internal IReadOnlyList<IServiceDiscoveryPlugin> Plugins => _plugins;
 
     /// <summary>
     /// Updates the configuration context with current settings.
@@ -506,6 +600,7 @@ public class FluentAutoServiceConfiguration : IFluentAutoServiceConfiguration
     {
         Context.Configuration = _configuration;
         Context.IsTestEnvironment = _isTestEnvironment;
+        Context.Environment = EnvironmentNames.Resolve(_environment, _isTestEnvironment, _environmentVariableReader);
         Context.ActiveProfile = _profileResolver?.Invoke(Context) ?? _profile;
         Context.SetProperty("AssemblyCount", _assemblies.Count);
         Context.SetProperty("HasTypeFilters", _typeFilters.Count != 0 || _includeFilters.Count != 0);
@@ -552,7 +647,7 @@ public class FluentAutoServiceConfiguration : IFluentAutoServiceConfiguration
     /// the discovery system from working correctly.
     /// </summary>
     /// <returns>A validation result indicating whether the basic configuration is valid.</returns>
-    private ConfigurationValidationResult ValidateBasicConfiguration()
+    internal ConfigurationValidationResult ValidateBasicConfiguration()
     {
         var result = ConfigurationValidationResult.Success("Basic Configuration");
 
@@ -565,7 +660,7 @@ public class FluentAutoServiceConfiguration : IFluentAutoServiceConfiguration
         // Check for conflicting include/exclude filters
         if (_includeFilters.Count != 0 && _typeFilters.Count != 0)
         {
-            result.AddWarning("Both include and exclude type filters are specified. Include filters take precedence, so exclude filters may have no effect.");
+            result.AddWarning("Both include and exclude type filters are specified. A type must match an include filter and no exclude filter: types matching an exclude filter are excluded even if an include filter matches them.");
         }
 
         // Validate that assemblies can be loaded and accessed
