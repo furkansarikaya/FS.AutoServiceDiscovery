@@ -106,11 +106,11 @@ public class PluginCoordinator : IPluginCoordinator
         var assemblyList = assemblies.ToList();
         
         // Get ordered plugins for execution
-        var orderedPlugins = _registeredPlugins.Values
-            .Select(r => r.Plugin)
-            .OrderBy(p => p.Priority)
-            .ThenBy(p => p.Name, StringComparer.Ordinal)
+        var orderedRegistrations = _registeredPlugins.Values
+            .OrderBy(r => r.Plugin.Priority)
+            .ThenBy(r => r.Plugin.Name, StringComparer.Ordinal)
             .ToList();
+        var orderedPlugins = orderedRegistrations.Select(r => r.Plugin).ToList();
         
         if (options.EnableLogging)
         {
@@ -118,8 +118,9 @@ public class PluginCoordinator : IPluginCoordinator
         }
 
         // Execute each plugin in isolation
-        foreach (var plugin in orderedPlugins)
+        foreach (var registration in orderedRegistrations)
         {
+            var plugin = registration.Plugin;
             var telemetry = PluginExecutionTelemetry.Start(_instruments, _timeProvider, plugin.Name);
             var pluginResult = new PluginExecutionResult.PluginResult
             {
@@ -177,6 +178,8 @@ public class PluginCoordinator : IPluginCoordinator
             pluginResult.ExecutionTime = elapsed;
             pluginResult.ValidationResult = validationResult;
             pluginResult.IsSuccessful = outcome == AutoServiceDiscoveryInstrumentation.Success;
+            if (pluginResult.IsSuccessful)
+                registration.LastExecutedAt = _timeProvider.GetUtcNow().UtcDateTime;
             if (failure is null && discoveredServices is not null)
                 pluginResult.DiscoveredServices = discoveredServices;
 
@@ -273,8 +276,9 @@ public class PluginCoordinator : IPluginCoordinator
             Name = registration.Plugin.Name,
             Priority = registration.Plugin.Priority,
             TypeName = registration.Plugin.GetType().FullName ?? registration.Plugin.GetType().Name,
-            IsActive = true, // In this implementation, all registered plugins are considered active
-            RegistrationTime = registration.RegisteredAt
+            RegistrationTime = registration.RegisteredAt,
+            LastExecutionTime = registration.LastExecutedAt,
+            Version = VersionOf(registration.Plugin.GetType().Assembly)
         }).ToList();
     }
 
@@ -295,5 +299,26 @@ public class PluginCoordinator : IPluginCoordinator
         };
     }
 
-    private sealed record Registration(IServiceDiscoveryPlugin Plugin, DateTime RegisteredAt);
+    private static string? VersionOf(Assembly assembly) =>
+        assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
+        ?? assembly.GetName().Version?.ToString();
+
+    private sealed class Registration(IServiceDiscoveryPlugin plugin, DateTime registeredAt)
+    {
+        private long _lastExecutedTicks = -1;
+
+        public IServiceDiscoveryPlugin Plugin { get; } = plugin;
+
+        public DateTime RegisteredAt { get; } = registeredAt;
+
+        public DateTime? LastExecutedAt
+        {
+            get
+            {
+                var ticks = Interlocked.Read(ref _lastExecutedTicks);
+                return ticks < 0 ? null : new DateTime(ticks, DateTimeKind.Utc);
+            }
+            set => Interlocked.Exchange(ref _lastExecutedTicks, value!.Value.Ticks);
+        }
+    }
 }

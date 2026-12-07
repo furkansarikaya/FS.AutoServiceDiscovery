@@ -175,7 +175,7 @@ public sealed class InjectedTimeTests
         services.AddSingleton<TimeProvider>(clock);
         services.AddAutoDiscoveryInfrastructure(o => o.EnablePerformanceMetrics = true);
         using var provider = services.BuildStrict();
-        var coordinator = provider.GetRequiredService<IPluginCoordinator>(); // transient: created now
+        var coordinator = provider.GetRequiredService<IPluginCoordinator>(); // singleton: created now, on first resolution
         clock.Advance(TimeSpan.FromMinutes(5));
 
         Assert.Equal(TestClock.Start.UtcDateTime, coordinator.GetStatistics().StatisticsStartTime);

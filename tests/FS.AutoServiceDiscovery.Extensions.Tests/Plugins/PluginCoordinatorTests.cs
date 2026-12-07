@@ -1,5 +1,7 @@
+using System.Reflection;
 using FS.AutoServiceDiscovery.Extensions.Architecture;
 using FS.AutoServiceDiscovery.Extensions.Performance;
+using FS.AutoServiceDiscovery.Extensions.Tests.Infrastructure;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace FS.AutoServiceDiscovery.Extensions.Tests.Plugins;
@@ -48,7 +50,6 @@ public sealed class PluginCoordinatorTests
         Assert.Equal("alpha", info.Name);
         Assert.Equal(5, info.Priority);
         Assert.Equal(typeof(TestPlugin).FullName, info.TypeName);
-        Assert.True(info.IsActive);
         Assert.Equal(1, _coordinator.GetStatistics().RegisteredPluginsCount);
     }
 
@@ -279,10 +280,67 @@ public sealed class PluginCoordinatorTests
 
         Assert.Equal(string.Empty, info.Name);
         Assert.Equal(string.Empty, info.TypeName);
-        Assert.True(info.IsActive);
-        Assert.Empty(info.Metadata);
         Assert.Null(info.LastExecutionTime);
         Assert.Null(info.Version);
+    }
+
+    [Fact]
+    public void PluginInfo_has_no_members_that_were_never_filled()
+    {
+        var members = typeof(PluginInfo).GetProperties().Select(p => p.Name).Order(StringComparer.Ordinal);
+
+        Assert.Equal(["LastExecutionTime", "Name", "Priority", "RegistrationTime", "TypeName", "Version"], members);
+    }
+
+    [Fact]
+    public void GetRegisteredPlugins_reports_the_version_of_the_plugin_assembly()
+    {
+        _coordinator.RegisterPlugin(new TestPlugin("alpha"));
+        var assembly = typeof(TestPlugin).Assembly;
+
+        var info = Assert.Single(_coordinator.GetRegisteredPlugins());
+
+        Assert.False(string.IsNullOrEmpty(info.Version));
+        Assert.Equal(assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion, info.Version);
+    }
+
+    [Fact]
+    public void LastExecutionTime_is_null_until_the_plugin_has_run_successfully_and_then_follows_the_clock()
+    {
+        var clock = TestClock.Create();
+        var coordinator = new PluginCoordinator(_metrics, NullLogger<PluginCoordinator>.Instance, clock);
+        coordinator.RegisterPlugin(new TestPlugin("ok", 1));
+        clock.Advance(TimeSpan.FromMinutes(2));
+        Assert.Null(Assert.Single(coordinator.GetRegisteredPlugins()).LastExecutionTime);
+
+        coordinator.ExecutePlugins([Fixture.Basic], new AutoServiceOptions());
+        var first = Assert.Single(coordinator.GetRegisteredPlugins());
+        clock.Advance(TimeSpan.FromMinutes(3));
+        coordinator.ExecutePlugins([Fixture.Basic], new AutoServiceOptions());
+        var second = Assert.Single(coordinator.GetRegisteredPlugins());
+
+        Assert.Equal(TestClock.Start.UtcDateTime.AddMinutes(2), first.LastExecutionTime);
+        Assert.Equal(TestClock.Start.UtcDateTime, first.RegistrationTime);
+        Assert.Equal(TestClock.Start.UtcDateTime.AddMinutes(5), second.LastExecutionTime);
+        Assert.Equal(DateTimeKind.Utc, second.LastExecutionTime!.Value.Kind);
+    }
+
+    [Fact]
+    public void LastExecutionTime_is_not_updated_by_a_failed_or_invalid_run()
+    {
+        var clock = TestClock.Create();
+        var coordinator = new PluginCoordinator(_metrics, NullLogger<PluginCoordinator>.Instance, clock);
+        coordinator.RegisterPlugin(new TestPlugin("throws", 1) { Discover = (_, _) => throw new InvalidOperationException("boom") });
+        coordinator.RegisterPlugin(new TestPlugin("invalid", 2) { Validate = (_, _) => PluginValidationResult.Failure("no") });
+        coordinator.RegisterPlugin(new TestPlugin("ok", 3));
+        clock.Advance(TimeSpan.FromMinutes(1));
+
+        coordinator.ExecutePlugins([Fixture.Basic], new AutoServiceOptions());
+
+        var byName = coordinator.GetRegisteredPlugins().ToDictionary(p => p.Name);
+        Assert.Null(byName["throws"].LastExecutionTime);
+        Assert.Null(byName["invalid"].LastExecutionTime);
+        Assert.Equal(TestClock.Start.UtcDateTime.AddMinutes(1), byName["ok"].LastExecutionTime);
     }
 
     // ── Ordering, results and statistics ──

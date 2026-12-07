@@ -151,11 +151,14 @@ Console.WriteLine($"{result.AllDiscoveredServices.Count} services, {coordinator.
 | `PluginExecutionResult.PluginResult` | `PluginName`, `ExecutionOrder`, `IsSuccessful`, `ExecutionTime`, `DiscoveredServices`, `ValidationResult` |
 | `PluginExecutionResult.PluginExecutionStatistics` (`Statistics` of a result) | `TotalPluginsExecuted`, `SuccessfulPlugins`, `FailedPlugins`, `TotalServicesDiscovered`, `TotalExecutionTimeMs`, `AveragePluginExecutionTimeMs`, `SuccessRate` |
 | `PluginCoordinatorStatistics` (`GetStatistics()`) | `RegisteredPluginsCount`, `TotalExecutions`, `SuccessfulExecutions`, `TotalPluginsExecuted`, `TotalServicesDiscovered`, `StatisticsStartTime`, `StatisticsCollectionDuration`, `SuccessRate`, `AveragePluginsPerExecution`, `AverageServicesPerExecution`, `CreateSnapshot()` |
-| `PluginInfo` (`GetRegisteredPlugins()`) | `Name`, `Priority`, `TypeName`, `RegistrationTime`, `IsActive`, `Metadata`, `LastExecutionTime`, `Version` |
+| `PluginInfo` (`GetRegisteredPlugins()`) | `Name`, `Priority`, `TypeName`, `RegistrationTime`, `LastExecutionTime`, `Version` |
 | `PluginValidationResult` | `IsValid`, `Errors`, `Warnings`, `Information`, `HasMessages`, `TotalIssueCount`, plus the factories and `Add*` methods above |
 
-The coordinator fills `Name`, `Priority`, `TypeName` and `RegistrationTime` of a `PluginInfo`; `IsActive` is always
-`true`, and `Metadata`, `LastExecutionTime` and `Version` are left at their defaults.
+The coordinator fills every member of a `PluginInfo`. `RegistrationTime` and `LastExecutionTime` (UTC) come from its
+`TimeProvider`; `LastExecutionTime` is `null` until `ExecutePlugins` has run the plugin successfully (a failed or invalid run does not
+count; a plugin with no relevant assemblies is successful) and is replaced on every later successful run. `Version` is the informational version of
+the assembly that contains the plugin type, else its assembly version. 10.x had `IsActive` (always `true`) and
+`Metadata` (always empty); they are removed.
 
 ```csharp
 using Microsoft.Extensions.Logging.Abstractions;
@@ -168,7 +171,7 @@ PluginExecutionResult.PluginExecutionStatistics execution = result.Statistics;
 PluginCoordinatorStatistics lifetime = coordinator.GetStatistics();
 
 foreach (PluginInfo info in coordinator.GetRegisteredPlugins())
-    Console.WriteLine($"{info.Name} ({info.TypeName}), priority {info.Priority}");
+    Console.WriteLine($"{info.Name} ({info.TypeName} {info.Version}), priority {info.Priority}, last run {info.LastExecutionTime}");
 Console.WriteLine($"{execution.SuccessfulPlugins}/{execution.TotalPluginsExecuted} plugins, {lifetime.TotalExecutions} runs so far");
 ```
 
