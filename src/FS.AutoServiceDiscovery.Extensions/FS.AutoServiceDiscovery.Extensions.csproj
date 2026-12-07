@@ -38,6 +38,11 @@
         <IncludeSymbols>true</IncludeSymbols>
         <SymbolPackageFormat>snupkg</SymbolPackageFormat>
         <IsAotCompatible>false</IsAotCompatible>
+
+        <!-- Package validation: pack fails when the public API breaks compatibility with the baseline release.
+             Raise the baseline with each release; reset it to the new x.0.0 when the major version changes. -->
+        <EnablePackageValidation>true</EnablePackageValidation>
+        <PackageValidationBaselineVersion>11.0.0</PackageValidationBaselineVersion>
     </PropertyGroup>
 
     <!-- Package Dependencies:
