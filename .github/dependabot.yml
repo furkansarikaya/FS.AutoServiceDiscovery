@@ -18,6 +18,10 @@ updates:
     ignore:
       - dependency-name: "Microsoft.Extensions.DependencyInjection"
       - dependency-name: "Microsoft.Extensions.Configuration.Binder"
+      # The source generator compiles against the lowest Roslyn it needs: a generator built against a newer Roslyn
+      # does not load in older compilers and IDEs. The test project uses the same version on purpose.
+      - dependency-name: "Microsoft.CodeAnalysis.CSharp"
+      - dependency-name: "Microsoft.CodeAnalysis.Analyzers"
     groups:
       test-packages:
         patterns: ["*"]

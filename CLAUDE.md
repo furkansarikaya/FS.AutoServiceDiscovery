@@ -145,5 +145,6 @@ Infrastructure and layout:
 - Record behavior or public API changes in `CHANGELOG.md` and `docs/` (the csproj `PackageReleaseNotes` is a short
   summary linking to the changelog); `docs/migration/upgrading.md` holds the version/framework table and breaking
   changes.
-- After the first 11.0.0 release, enable package validation (`EnablePackageValidation`,
-  `PackageValidationBaselineVersion`) as FS.Mediator does.
+- Package validation is on (`EnablePackageValidation`, baseline = the last published version): `dotnet pack` fails
+  with CP0001/CP0002 when public API breaks compatibility with it. Raise `PackageValidationBaselineVersion` after each
+  release (and bump `<Version>` before the next one); reset it to the new x.0.0 when the major version changes.
